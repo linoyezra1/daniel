@@ -1,0 +1,488 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { PageBody, PageHeader } from "@/components/app-shell";
+import { ExpenseDialog } from "@/components/expense-dialog";
+import { WorkDaysList } from "@/components/workdays-list";
+import { StatCard } from "@/components/stat-card";
+import { ProjectDialog } from "@/components/projects/projects-view";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Field } from "@/components/field";
+import { expenseMoney, overheadSummary, projectFigures } from "@/lib/calc";
+import { grossOf } from "@/lib/money";
+import { useStore } from "@/lib/store";
+import { KIND_LABEL, STATUS_LABEL, type Expense, type ExpenseKind, type Receipt } from "@/lib/types";
+import { cn, daysLabel, formatCurrency, formatDate, formatQty, parseAmount, todayISO, uid } from "@/lib/utils";
+
+const FILTERS: Array<{ id: "all" | ExpenseKind; label: string }> = [
+  { id: "all", label: "הכל" },
+  { id: "material", label: "חומרי גלם" },
+  { id: "labor", label: "עובדים" },
+  { id: "equipment", label: "ציוד" },
+  { id: "other", label: "אחר" },
+];
+
+export function ProjectDetailView({ id }: { id: string }) {
+  const router = useRouter();
+  const { ready, state, saveProject, removeProject, removeExpense, saveReceipt, removeReceipt } = useStore();
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [expenseOpen, setExpenseOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Expense | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const [editingReceipt, setEditingReceipt] = useState<Receipt | null>(null);
+  const [pendingReceipt, setPendingReceipt] = useState<Receipt | null>(null);
+
+  const project = state.projects.find((item) => item.id === id);
+  const overhead = useMemo(() => overheadSummary(state.fixedExpenses), [state.fixedExpenses]);
+  const figures = useMemo(
+    () => (project ? projectFigures(project, state.expenses, state.receipts, overhead.daily365) : null),
+    [overhead.daily365, project, state.expenses, state.receipts],
+  );
+
+  if (!ready) {
+    return (
+      <>
+        <PageHeader title="פרויקט" />
+        <PageBody>
+          <p className="text-sm text-muted-foreground">טוען…</p>
+        </PageBody>
+      </>
+    );
+  }
+
+  if (!project || !figures) {
+    return (
+      <>
+        <PageHeader title="פרויקט" back={<Back />} />
+        <PageBody>
+          <p className="text-sm text-muted-foreground">הפרויקט לא נמצא.</p>
+        </PageBody>
+      </>
+    );
+  }
+
+  const rows = state.expenses
+    .filter((expense) => expense.projectId === project.id && (filter === "all" || expense.kind === filter))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const labor = state.expenses.filter((expense) => expense.projectId === project.id && expense.kind === "labor");
+  const receipts = state.receipts
+    .filter((receipt) => receipt.projectId === project.id)
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const balanceHint =
+    figures.balanceGross > 0.004
+      ? `יתרה לגבייה ${formatCurrency(figures.balanceGross)}`
+      : figures.balanceGross < -0.004
+        ? `שולם ביתר ${formatCurrency(Math.abs(figures.balanceGross))}`
+        : "התקבל במלואו";
+
+  return (
+    <>
+      <PageHeader
+        title={project.name}
+        subtitle={`${project.client} · ${STATUS_LABEL[project.status]}`}
+        back={<Back />}
+        action={
+          <div className="flex items-center gap-1.5">
+            <Button size="icon" variant="ghost" aria-label="עריכת פרויקט" onClick={() => setEditOpen(true)}>
+              <Pencil />
+            </Button>
+            <Button
+              onClick={() => {
+                setEditingExpense(null);
+                setExpenseOpen(true);
+              }}
+            >
+              <Plus />
+              הוצאה
+            </Button>
+          </div>
+        }
+      />
+      <PageBody>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+          <StatCard
+            label="מחיר סגירה"
+            amount={figures.closing.gross}
+            action={
+              <button type="button" className="text-[11px] font-medium text-primary" onClick={() => setEditOpen(true)}>
+                עריכה
+              </button>
+            }
+          />
+          <StatCard label="הכנסות בפועל" amount={figures.income.gross} hint={balanceHint} />
+          <StatCard
+            label="הוצאות ישירות"
+            amount={figures.direct.gross}
+            hint={`${figures.directCount} שורות`}
+          />
+          <StatCard
+            label="העמסת הוצאות קבועות"
+            amount={figures.allocated.gross}
+            hint={`${daysLabel(figures.workDates.length)} · ${formatCurrency(overhead.daily365.gross)} ליום`}
+          />
+          <StatCard label="רווח נקי" amount={figures.profit.gross} tone="profit" />
+        </div>
+
+        <section className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold">פירוט הוצאות</h2>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {FILTERS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setFilter(item.id)}
+                className={cn(
+                  "rounded-full px-3 py-1 text-xs font-medium",
+                  filter === item.id ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground",
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          {rows.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+              אין הוצאות בקטגוריה הזו
+            </div>
+          ) : (
+            <>
+              <ul className="space-y-2 md:hidden">
+                {rows.map((expense) => (
+                  <ExpenseCard
+                    key={expense.id}
+                    expense={expense}
+                    onEdit={() => {
+                      setEditingExpense(expense);
+                      setExpenseOpen(true);
+                    }}
+                    onDelete={() => setPendingDelete(expense)}
+                  />
+                ))}
+              </ul>
+              <div className="hidden overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 md:block">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/70 text-xs text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2 text-right font-medium">תאריך</th>
+                      <th className="px-3 py-2 text-right font-medium">סוג</th>
+                      <th className="px-3 py-2 text-right font-medium">תיאור</th>
+                      <th className="px-3 py-2 text-right font-medium">כמות</th>
+                      <th className="px-3 py-2 text-right font-medium">סכום</th>
+                      <th className="px-3 py-2" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((expense) => {
+                      const money = expenseMoney(expense);
+                      return (
+                        <tr key={expense.id} className="border-t border-border">
+                          <td className="px-3 py-2.5 whitespace-nowrap">{formatDate(expense.date)}</td>
+                          <td className="px-3 py-2.5">{KIND_LABEL[expense.kind]}</td>
+                          <td className="px-3 py-2.5 font-medium">{expense.name}</td>
+                          <td className="px-3 py-2.5 tabular-nums">{formatQty(expense.quantity)}</td>
+                          <td className="px-3 py-2.5 tabular-nums">{formatCurrency(money.gross)}</td>
+                          <td className="px-3 py-2.5">
+                            <RowActions
+                              onEdit={() => {
+                                setEditingExpense(expense);
+                                setExpenseOpen(true);
+                              }}
+                              onDelete={() => setPendingDelete(expense)}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
+
+        <section className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold">הכנסות (תקבולים)</h2>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setEditingReceipt(null);
+                setReceiptOpen(true);
+              }}
+            >
+              <Plus />
+              תקבול
+            </Button>
+          </div>
+          {receipts.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+              עדיין לא נרשמו תקבולים מהלקוח
+            </div>
+          ) : (
+            <ul className="space-y-2">
+              {receipts.map((receipt) => {
+                const money = expenseMoney({
+                  id: receipt.id,
+                  projectId: receipt.projectId,
+                  kind: "other",
+                  name: receipt.note,
+                  quantity: 1,
+                  unitPrice: receipt.amount,
+                  includesVat: receipt.includesVat,
+                  date: receipt.date,
+                });
+                return (
+                  <li key={receipt.id} className="flex items-center gap-2 rounded-2xl border border-border bg-card p-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold tabular-nums">{formatCurrency(money.gross)}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {formatDate(receipt.date)}
+                        {receipt.note ? ` · ${receipt.note}` : ""}
+                      </p>
+                    </div>
+                    <RowActions
+                      onEdit={() => {
+                        setEditingReceipt(receipt);
+                        setReceiptOpen(true);
+                      }}
+                      onDelete={() => setPendingReceipt(receipt)}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-sm font-bold">ימי עבודה בפרויקט</h2>
+          <WorkDaysList entries={labor} projects={state.projects} />
+        </section>
+
+        <Lessons projectId={project.id} notes={project.notes} />
+      </PageBody>
+
+      <ProjectDialog open={editOpen} onClose={() => setEditOpen(false)} onSave={saveProject} project={project} />
+      <ExpenseDialog
+        open={expenseOpen}
+        onClose={() => setExpenseOpen(false)}
+        expense={editingExpense}
+        projectId={project.id}
+        lockProject
+      />
+      <ReceiptDialog
+        open={receiptOpen}
+        onClose={() => setReceiptOpen(false)}
+        projectId={project.id}
+        receipt={editingReceipt}
+        onSave={saveReceipt}
+      />
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="מחיקת הוצאה"
+        body={pendingDelete ? `למחוק את "${pendingDelete.name}"?` : ""}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) removeExpense(pendingDelete.id);
+          setPendingDelete(null);
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(pendingReceipt)}
+        title="מחיקת תקבול"
+        body="למחוק את התקבול הזה?"
+        onClose={() => setPendingReceipt(null)}
+        onConfirm={() => {
+          if (pendingReceipt) removeReceipt(pendingReceipt.id);
+          setPendingReceipt(null);
+        }}
+      />
+      <ConfirmDialog
+        open={deleteOpen}
+        title="מחיקת פרויקט"
+        body="הפרויקט, ההוצאות והתקבולים שלו יימחקו. ימי עבודה במסגרייה לא יימחקו."
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={() => {
+          removeProject(project.id);
+          router.push("/");
+        }}
+      />
+      <div className="px-4 pb-4 md:mx-auto md:max-w-5xl md:px-6">
+        <Button variant="ghost" className="text-destructive" onClick={() => setDeleteOpen(true)}>
+          <Trash2 />
+          מחיקת פרויקט
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function Back() {
+  return (
+    <Link
+      href="/"
+      aria-label="חזרה לפרויקטים"
+      className="inline-flex size-8 items-center justify-center rounded-lg text-foreground hover:bg-muted"
+    >
+      <ChevronRight className="size-5" />
+    </Link>
+  );
+}
+
+function RowActions({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      <Button size="icon-sm" variant="ghost" aria-label="עריכה" onClick={onEdit}>
+        <Pencil />
+      </Button>
+      <Button size="icon-sm" variant="ghost" aria-label="מחיקה" onClick={onDelete}>
+        <Trash2 />
+      </Button>
+    </div>
+  );
+}
+
+function ExpenseCard({
+  expense,
+  onEdit,
+  onDelete,
+}: {
+  expense: Expense;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const money = expenseMoney(expense);
+  return (
+    <div className="rounded-2xl border border-border bg-card p-3">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <p className="truncate text-sm font-semibold">{expense.name}</p>
+            <Badge tone="neutral">{KIND_LABEL[expense.kind]}</Badge>
+          </div>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {formatDate(expense.date)} · {formatQty(expense.quantity)} ×{" "}
+            {formatCurrency(grossOf(expense.unitPrice, expense.includesVat))}
+          </p>
+          <p className="mt-1 text-sm font-semibold tabular-nums">{formatCurrency(money.gross)}</p>
+        </div>
+        <RowActions onEdit={onEdit} onDelete={onDelete} />
+      </div>
+    </div>
+  );
+}
+
+function Lessons({ projectId, notes }: { projectId: string; notes: string }) {
+  const { state, saveProject } = useStore();
+  const [text, setText] = useState(notes);
+  const [savedTick, setSavedTick] = useState(notes);
+
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-bold">מסקנות ולקחים</h2>
+        <span className="text-[11px] text-muted-foreground">{text === savedTick ? "נשמר" : "לא נשמר"}</span>
+      </div>
+      <Textarea
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={() => {
+          const project = state.projects.find((item) => item.id === projectId);
+          if (!project) return;
+          saveProject({ ...project, notes: text });
+          setSavedTick(text);
+        }}
+        placeholder="תמחור לפעם הבאה, הערות לו״ז, ומה כדאי לזכור בסיום הפרויקט"
+        className="min-h-28"
+      />
+    </section>
+  );
+}
+
+function ReceiptDialog({
+  open,
+  onClose,
+  projectId,
+  receipt,
+  onSave,
+}: {
+  open: boolean;
+  onClose: () => void;
+  projectId: string;
+  receipt: Receipt | null;
+  onSave: (receipt: Receipt) => void;
+}) {
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(todayISO);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const parsed = parseAmount(amount);
+
+  useEffect(() => {
+    if (!open) return;
+    setAmount(receipt ? String(grossOf(receipt.amount, receipt.includesVat)) : "");
+    setDate(receipt?.date ?? todayISO());
+    setNote(receipt?.note ?? "");
+    setError(null);
+  }, [open, receipt]);
+
+  return (
+    <Dialog open={open} onClose={onClose} title={receipt ? "עריכת תקבול" : "הוספת תקבול"}>
+      <form
+        className="space-y-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!Number.isFinite(parsed) || parsed <= 0) {
+            setError("הזינו סכום");
+            return;
+          }
+          if (!date) {
+            setError("בחרו תאריך");
+            return;
+          }
+          onSave({
+            id: receipt?.id ?? uid(),
+            projectId,
+            amount: parsed,
+            includesVat: true,
+            date,
+            note: note.trim(),
+          });
+          onClose();
+        }}
+      >
+        <Field label="סכום">
+          <Input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0" />
+        </Field>
+        <Field label="תאריך">
+          <Input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+        </Field>
+        <Field label="הערה">
+          <Input value={note} onChange={(event) => setNote(event.target.value)} placeholder="מקדמה, תשלום שני..." />
+        </Field>
+        {error ? <p className="text-xs font-medium text-destructive">{error}</p> : null}
+        <div className="grid grid-cols-2 gap-2">
+          <Button type="submit">שמירה</Button>
+          <Button variant="outline" onClick={onClose}>
+            ביטול
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
