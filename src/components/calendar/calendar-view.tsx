@@ -1,13 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, Pencil, Plus, Trash2 } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Field } from "@/components/field";
 import { useStore } from "@/lib/store";
-import type { Expense, Project } from "@/lib/types";
-import { daysLabel, formatDate, formatQty, peopleLabel, todayISO } from "@/lib/utils";
+import type { CalendarEvent, Expense, Project } from "@/lib/types";
+import { daysLabel, formatDate, formatQty, peopleLabel, todayISO, uid } from "@/lib/utils";
 
 const WEEKDAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
 
@@ -35,32 +40,31 @@ function assignmentLabel(entry: Expense) {
   return entry.quantity === 1 ? "יום" : `${quantity} ימים`;
 }
 
-function calendarDays(entries: Expense[], projects: Project[]) {
-  const byDate = new Map<string, Expense[]>();
-  for (const entry of entries) {
-    const list = byDate.get(entry.date) ?? [];
-    list.push(entry);
-    byDate.set(entry.date, list);
-  }
+function calendarDays(entries: Expense[], events: CalendarEvent[], projects: Project[]) {
+  const dates = new Set<string>([...entries.map((entry) => entry.date), ...events.map((event) => event.date)]);
 
-  return [...byDate.entries()]
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([date, dayEntries]) => {
-      const byProject = new Map<string, Expense[]>();
-      for (const entry of dayEntries) {
-        const key = entry.projectId ?? "";
-        const list = byProject.get(key) ?? [];
-        list.push(entry);
-        byProject.set(key, list);
-      }
-      const cubes = [...byProject.entries()]
-        .map(([key, rows]) => {
+  return [...dates]
+    .sort((a, b) => a.localeCompare(b))
+    .map((date) => {
+      const dayEntries = entries.filter((entry) => entry.date === date);
+      const dayEvents = events.filter((event) => event.date === date);
+      const keys = new Set<string>([
+        ...dayEntries.map((entry) => entry.projectId ?? ""),
+        ...dayEvents.map((event) => event.projectId),
+      ]);
+      const cubes = [...keys]
+        .map((key) => {
           const project = key ? projects.find((item) => item.id === key) : null;
           return {
             projectId: key || null,
             name: project?.name ?? (key ? "פרויקט" : "מסגרייה"),
             client: project?.client ?? "",
-            entries: [...rows].sort((a, b) => a.name.localeCompare(b.name, "he")),
+            entries: dayEntries
+              .filter((entry) => (entry.projectId ?? "") === key)
+              .sort((a, b) => a.name.localeCompare(b.name, "he")),
+            events: dayEvents
+              .filter((event) => event.projectId === key)
+              .sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99")),
           };
         })
         .sort((a, b) => {
@@ -74,20 +78,25 @@ function calendarDays(entries: Expense[], projects: Project[]) {
 }
 
 export function CalendarView() {
-  const { ready, state } = useStore();
+  const { ready, state, saveCalendarEvent, removeCalendarEvent } = useStore();
   const today = todayISO();
   const [cursor, setCursor] = useState(() => {
     const [year, month] = today.split("-").map(Number);
     return { year, month: (month ?? 1) - 1 };
   });
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editing, setEditing] = useState<CalendarEvent | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<CalendarEvent | null>(null);
 
+  const events = state.calendarEvents ?? [];
   const days = useMemo(() => {
     const prefix = `${cursor.year}-${String(cursor.month + 1).padStart(2, "0")}`;
-    const entries = state.expenses.filter(
+    const labor = state.expenses.filter(
       (expense) => expense.kind === "labor" && expense.date.startsWith(prefix),
     );
-    return calendarDays(entries, state.projects);
-  }, [cursor.month, cursor.year, state.expenses, state.projects]);
+    const monthEvents = events.filter((event) => event.date.startsWith(prefix));
+    return calendarDays(labor, monthEvents, state.projects);
+  }, [cursor.month, cursor.year, events, state.expenses, state.projects]);
 
   if (!ready) {
     return (
@@ -104,7 +113,19 @@ export function CalendarView() {
     <>
       <PageHeader
         title="יומן"
-        subtitle={days.length === 0 ? "אין שיבוצים בחודש הזה" : daysLabel(days.length)}
+        subtitle={days.length === 0 ? "אין פריטים בחודש הזה" : daysLabel(days.length)}
+        action={
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setEditorOpen(true);
+            }}
+          >
+            <Plus />
+            <span className="hidden sm:inline">פעולה</span>
+            <span className="sm:hidden">חדש</span>
+          </Button>
+        }
       />
       <PageBody>
         <div className="flex items-center justify-between gap-2 rounded-xl bg-card px-2 py-1.5 ring-1 ring-foreground/10">
@@ -129,7 +150,7 @@ export function CalendarView() {
 
         {days.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
-            אין עובדים משובצים בחודש הזה
+            אין שיבוצים או פעולות בחודש הזה. אפשר להוסיף פגישה או פעולה לפרויקט.
           </div>
         ) : (
           <div className="space-y-5">
@@ -147,7 +168,9 @@ export function CalendarView() {
                       </span>
                     ) : null}
                   </div>
-                  <p className="shrink-0 text-[11px] text-muted-foreground">{peopleLabel(day.people)}</p>
+                  {day.people > 0 ? (
+                    <p className="shrink-0 text-[11px] text-muted-foreground">{peopleLabel(day.people)}</p>
+                  ) : null}
                 </div>
                 <div className="space-y-2">
                   {day.cubes.map((cube) => (
@@ -171,24 +194,65 @@ export function CalendarView() {
                             <p className="truncate text-xs text-muted-foreground">{cube.client}</p>
                           ) : null}
                         </div>
-                        <p className="shrink-0 text-[11px] text-muted-foreground">
-                          {peopleLabel(new Set(cube.entries.map((entry) => entry.employeeId || entry.name)).size)}
-                        </p>
+                        {cube.entries.length > 0 ? (
+                          <p className="shrink-0 text-[11px] text-muted-foreground">
+                            {peopleLabel(new Set(cube.entries.map((entry) => entry.employeeId || entry.name)).size)}
+                          </p>
+                        ) : null}
                       </div>
-                      <ul className="mt-2 space-y-1.5">
-                        {cube.entries.map((entry) => (
-                          <li key={entry.id} className="flex items-center justify-between gap-2 text-xs">
-                            {entry.employeeId ? (
-                              <Link href={`/employees/${entry.employeeId}`} className="min-w-0 truncate font-medium">
-                                {entry.name}
-                              </Link>
-                            ) : (
-                              <span className="min-w-0 truncate font-medium">{entry.name}</span>
-                            )}
-                            <span className="shrink-0 text-muted-foreground">{assignmentLabel(entry)}</span>
-                          </li>
-                        ))}
-                      </ul>
+                      {cube.events.length > 0 ? (
+                        <ul className="mt-2 space-y-1.5">
+                          {cube.events.map((event) => (
+                            <li key={event.id} className="flex items-start gap-2 rounded-xl bg-primary/5 px-2 py-1.5">
+                              <Clock className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-semibold">{event.title}</p>
+                                {event.note ? (
+                                  <p className="truncate text-[11px] text-muted-foreground">{event.note}</p>
+                                ) : null}
+                              </div>
+                              {event.time ? (
+                                <span className="shrink-0 text-[11px] font-medium text-primary">{event.time}</span>
+                              ) : null}
+                              <button
+                                type="button"
+                                aria-label="עריכת פעולה"
+                                className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+                                onClick={() => {
+                                  setEditing(event);
+                                  setEditorOpen(true);
+                                }}
+                              >
+                                <Pencil className="size-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="מחיקת פעולה"
+                                className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+                                onClick={() => setPendingDelete(event)}
+                              >
+                                <Trash2 className="size-3.5" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {cube.entries.length > 0 ? (
+                        <ul className="mt-2 space-y-1.5">
+                          {cube.entries.map((entry) => (
+                            <li key={entry.id} className="flex items-center justify-between gap-2 text-xs">
+                              {entry.employeeId ? (
+                                <Link href={`/employees/${entry.employeeId}`} className="min-w-0 truncate font-medium">
+                                  {entry.name}
+                                </Link>
+                              ) : (
+                                <span className="min-w-0 truncate font-medium">{entry.name}</span>
+                              )}
+                              <span className="shrink-0 text-muted-foreground">{assignmentLabel(entry)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
                     </article>
                   ))}
                 </div>
@@ -197,6 +261,131 @@ export function CalendarView() {
           </div>
         )}
       </PageBody>
+
+      <EventDialog
+        open={editorOpen}
+        event={editing}
+        projects={state.projects}
+        defaultDate={today.startsWith(`${cursor.year}-${String(cursor.month + 1).padStart(2, "0")}`) ? today : `${cursor.year}-${String(cursor.month + 1).padStart(2, "0")}-01`}
+        onClose={() => setEditorOpen(false)}
+        onSave={(event) => {
+          saveCalendarEvent(event);
+          const [year, month] = event.date.split("-").map(Number);
+          if (year && month) setCursor({ year, month: month - 1 });
+          setEditorOpen(false);
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="מחיקת פעולה"
+        body={pendingDelete ? `למחוק את "${pendingDelete.title}" מהיומן?` : ""}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) removeCalendarEvent(pendingDelete.id);
+          setPendingDelete(null);
+        }}
+      />
     </>
+  );
+}
+
+function EventDialog({
+  open,
+  event,
+  projects,
+  defaultDate,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  event: CalendarEvent | null;
+  projects: Project[];
+  defaultDate: string;
+  onClose: () => void;
+  onSave: (event: CalendarEvent) => void;
+}) {
+  const [projectId, setProjectId] = useState("");
+  const [title, setTitle] = useState("");
+  const [date, setDate] = useState(defaultDate);
+  const [time, setTime] = useState("");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setProjectId(event?.projectId ?? projects[0]?.id ?? "");
+    setTitle(event?.title ?? "");
+    setDate(event?.date ?? defaultDate);
+    setTime(event?.time ?? "");
+    setNote(event?.note ?? "");
+    setError(null);
+  }, [open, event, projects, defaultDate]);
+
+  return (
+    <Dialog open={open} onClose={onClose} title={event ? "עריכת פעולה" : "פעולה ביומן"} description="פגישה, מדידה או כל דבר שקשור לפרויקט">
+      <form
+        className="space-y-3"
+        onSubmit={(submitEvent) => {
+          submitEvent.preventDefault();
+          if (!projectId) {
+            setError("בחרו פרויקט");
+            return;
+          }
+          if (!title.trim()) {
+            setError("כתבו מה הפעולה");
+            return;
+          }
+          if (!date) {
+            setError("בחרו תאריך");
+            return;
+          }
+          onSave({
+            id: event?.id ?? uid(),
+            projectId,
+            title: title.trim(),
+            date,
+            time,
+            note: note.trim(),
+          });
+        }}
+      >
+        <Field label="פרויקט">
+          <NativeSelect value={projectId} onChange={(change) => setProjectId(change.target.value)}>
+            <option value="">בחרו פרויקט</option>
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+                {project.client ? ` · ${project.client}` : ""}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field label="פעולה">
+          <Input
+            value={title}
+            onChange={(change) => setTitle(change.target.value)}
+            placeholder="פגישה עם הלקוח"
+          />
+        </Field>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="תאריך">
+            <Input type="date" value={date} onChange={(change) => setDate(change.target.value)} />
+          </Field>
+          <Field label="שעה">
+            <Input type="time" value={time} onChange={(change) => setTime(change.target.value)} />
+          </Field>
+        </div>
+        <Field label="הערה">
+          <Input value={note} onChange={(change) => setNote(change.target.value)} placeholder="לא חובה" />
+        </Field>
+        {error ? <p className="text-xs font-medium text-destructive">{error}</p> : null}
+        <div className="grid grid-cols-2 gap-2">
+          <Button type="submit">שמירה</Button>
+          <Button variant="outline" onClick={onClose}>
+            ביטול
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

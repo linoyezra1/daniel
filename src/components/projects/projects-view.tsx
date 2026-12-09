@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ChevronLeft, Plus, Search } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/app-shell";
 import { StatCard } from "@/components/stat-card";
-import { Badge } from "@/components/ui/badge";
+import { StatusCube } from "@/components/projects/status-switcher";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,7 @@ import { Field } from "@/components/field";
 import { overheadSummary, portfolio } from "@/lib/calc";
 import { addMoney, grossOf } from "@/lib/money";
 import { useStore } from "@/lib/store";
-import { STATUS_LABEL, type Project, type ProjectStatus } from "@/lib/types";
+import { type Project, type ProjectStatus } from "@/lib/types";
 import { cn, formatCurrency, parseAmount, uid } from "@/lib/utils";
 
 const FILTERS: Array<{ id: "all" | ProjectStatus; label: string }> = [
@@ -23,12 +23,6 @@ const FILTERS: Array<{ id: "all" | ProjectStatus; label: string }> = [
   { id: "quote", label: "הצעת מחיר" },
   { id: "done", label: "הסתיים" },
 ];
-
-const STATUS_TONE = {
-  active: "primary",
-  quote: "warning",
-  done: "neutral",
-} as const;
 
 export function ProjectsView() {
   const { ready, state, saveProject } = useStore();
@@ -144,7 +138,7 @@ export function ProjectsView() {
                         </td>
                         <td className="px-3 py-3 text-muted-foreground">{row.project.client}</td>
                         <td className="px-3 py-3">
-                          <Badge tone={STATUS_TONE[row.project.status]}>{STATUS_LABEL[row.project.status]}</Badge>
+                          <StatusCube status={row.project.status} />
                         </td>
                         <td className="px-3 py-3 tabular-nums">{formatCurrency(row.closing.gross)}</td>
                         <td className="px-3 py-3 tabular-nums">{formatCurrency(spent.gross)}</td>
@@ -179,7 +173,7 @@ function ProjectCard({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <p className="truncate text-sm font-semibold">{row.project.name}</p>
-          <Badge tone={STATUS_TONE[row.project.status]}>{STATUS_LABEL[row.project.status]}</Badge>
+          <StatusCube status={row.project.status} />
         </div>
         <p className="mt-0.5 truncate text-xs text-muted-foreground">{row.project.client}</p>
         <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">

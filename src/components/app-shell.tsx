@@ -80,18 +80,23 @@ export function PageHeader({
   subtitle,
   action,
   back,
+  badge,
 }: {
   title: string;
   subtitle?: string;
   action?: React.ReactNode;
   back?: React.ReactNode;
+  badge?: React.ReactNode;
 }) {
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-card/95 px-4 py-3 backdrop-blur-md md:px-6 md:py-4">
       <div className="flex items-center gap-3 md:mx-auto md:max-w-5xl">
         {back}
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-bold text-foreground md:text-xl">{title}</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="min-w-0 truncate text-lg font-bold text-foreground md:text-xl">{title}</h1>
+            {badge}
+          </div>
           {subtitle ? <p className="truncate text-xs text-muted-foreground md:text-sm">{subtitle}</p> : null}
         </div>
         {action}

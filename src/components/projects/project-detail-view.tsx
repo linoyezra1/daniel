@@ -9,6 +9,7 @@ import { ExpenseDialog } from "@/components/expense-dialog";
 import { WorkDaysList } from "@/components/workdays-list";
 import { StatCard } from "@/components/stat-card";
 import { ProjectDialog } from "@/components/projects/projects-view";
+import { StatusSwitcher } from "@/components/projects/status-switcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -19,7 +20,7 @@ import { Field } from "@/components/field";
 import { expenseMoney, overheadSummary, projectFigures } from "@/lib/calc";
 import { grossOf } from "@/lib/money";
 import { useStore } from "@/lib/store";
-import { KIND_LABEL, STATUS_LABEL, type Expense, type ExpenseKind, type Receipt } from "@/lib/types";
+import { KIND_LABEL, type Expense, type ExpenseKind, type Receipt } from "@/lib/types";
 import { cn, daysLabel, formatCurrency, formatDate, formatQty, parseAmount, todayISO, uid } from "@/lib/utils";
 
 const FILTERS: Array<{ id: "all" | ExpenseKind; label: string }> = [
@@ -91,7 +92,13 @@ export function ProjectDetailView({ id }: { id: string }) {
     <>
       <PageHeader
         title={project.name}
-        subtitle={`${project.client} · ${STATUS_LABEL[project.status]}`}
+        subtitle={project.client}
+        badge={
+          <StatusSwitcher
+            status={project.status}
+            onChange={(status) => saveProject({ ...project, status })}
+          />
+        }
         back={<Back />}
         action={
           <div className="flex items-center gap-1.5">
@@ -122,11 +129,7 @@ export function ProjectDetailView({ id }: { id: string }) {
             }
           />
           <StatCard label="הכנסות בפועל" amount={figures.income.gross} hint={balanceHint} />
-          <StatCard
-            label="הוצאות ישירות"
-            amount={figures.direct.gross}
-            hint={`${figures.directCount} שורות`}
-          />
+          <StatCard label="הוצאות ישירות" amount={figures.direct.gross} />
           <StatCard
             label="העמסת הוצאות קבועות"
             amount={figures.allocated.gross}

@@ -61,6 +61,15 @@ export interface FixedExpense {
   includesVat: boolean;
 }
 
+export interface CalendarEvent {
+  id: string;
+  projectId: string;
+  title: string;
+  date: string;
+  time: string;
+  note: string;
+}
+
 export interface AppState {
   projects: Project[];
   expenses: Expense[];
@@ -68,6 +77,7 @@ export interface AppState {
   materials: Material[];
   employees: Employee[];
   fixedExpenses: FixedExpense[];
+  calendarEvents: CalendarEvent[];
 }
 
 export const STATUS_LABEL: Record<ProjectStatus, string> = {

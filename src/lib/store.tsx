@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { normalizeName } from "./utils";
 import { normalizeState, seedState, STORAGE_KEY } from "./seed";
-import type { AppState, Employee, Expense, FixedExpense, Material, Project, Receipt } from "./types";
+import type { AppState, CalendarEvent, Employee, Expense, FixedExpense, Material, Project, Receipt } from "./types";
 
 interface StoreValue {
   ready: boolean;
@@ -18,6 +18,8 @@ interface StoreValue {
   removeEmployee: (id: string) => void;
   saveFixed: (item: FixedExpense) => void;
   removeFixed: (id: string) => void;
+  saveCalendarEvent: (event: CalendarEvent) => void;
+  removeCalendarEvent: (id: string) => void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -29,6 +31,7 @@ const EMPTY: AppState = {
   materials: [],
   employees: [],
   fixedExpenses: [],
+  calendarEvents: [],
 };
 
 function upsert<T extends { id: string }>(list: T[], item: T, prepend: boolean) {
@@ -72,6 +75,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           projects: prev.projects.filter((project) => project.id !== id),
           expenses: prev.expenses.filter((expense) => expense.projectId !== id),
           receipts: prev.receipts.filter((receipt) => receipt.projectId !== id),
+          calendarEvents: (prev.calendarEvents ?? []).filter((event) => event.projectId !== id),
         }));
       },
       saveExpense(expense) {
@@ -139,6 +143,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setState((prev) => ({
           ...prev,
           fixedExpenses: prev.fixedExpenses.filter((item) => item.id !== id),
+        }));
+      },
+      saveCalendarEvent(event) {
+        setState((prev) => ({ ...prev, calendarEvents: upsert(prev.calendarEvents ?? [], event, true) }));
+      },
+      removeCalendarEvent(id) {
+        setState((prev) => ({
+          ...prev,
+          calendarEvents: (prev.calendarEvents ?? []).filter((event) => event.id !== id),
         }));
       },
     };
