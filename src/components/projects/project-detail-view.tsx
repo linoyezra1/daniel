@@ -17,6 +17,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/field";
+import { HebrewDateField } from "@/components/hebrew-date-field";
 import { expenseMoney, overheadSummary, projectFigures } from "@/lib/calc";
 import { grossOf } from "@/lib/money";
 import { useStore } from "@/lib/store";
@@ -473,7 +474,7 @@ function ReceiptDialog({
           <Input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0" />
         </Field>
         <Field label="תאריך">
-          <Input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+          <HebrewDateField value={date} onChange={setDate} />
         </Field>
         <Field label="הערה">
           <Input value={note} onChange={(event) => setNote(event.target.value)} placeholder="מקדמה, תשלום שני..." />

@@ -10,6 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Field } from "@/components/field";
+import { HebrewDateField } from "@/components/hebrew-date-field";
 import { useStore } from "@/lib/store";
 import type { CalendarEvent, Expense, Project } from "@/lib/types";
 import { daysLabel, formatDate, formatQty, peopleLabel, todayISO, uid } from "@/lib/utils";
@@ -24,6 +25,45 @@ function weekdayName(iso: string) {
 function monthLabel(year: number, month: number) {
   return new Intl.DateTimeFormat("he-IL", { month: "long", year: "numeric" }).format(
     new Date(year, month, 1),
+  );
+}
+
+function wazeUrl(address: string) {
+  return `https://waze.com/ul?q=${encodeURIComponent(address)}&navigate=yes`;
+}
+
+function WazeIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden>
+      <path
+        fill="#33CCFF"
+        d="M12 2.2c-5.4 0-9.8 3.9-9.8 8.7 0 2.8 1.5 5.3 3.8 6.9l-.8 3.6 4-2c.9.3 1.8.4 2.8.4 5.4 0 9.8-3.9 9.8-8.9S17.4 2.2 12 2.2z"
+      />
+      <circle cx="9" cy="10.6" r="1.15" fill="#16324F" />
+      <circle cx="15" cy="10.6" r="1.15" fill="#16324F" />
+      <path
+        d="M8.3 13.5c1 1.35 2.3 2 3.7 2s2.7-.65 3.7-2"
+        fill="none"
+        stroke="#16324F"
+        strokeWidth="1.35"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function WazeLink({ address }: { address: string }) {
+  return (
+    <a
+      href={wazeUrl(address)}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="ניווט ב-Waze"
+      title="ניווט ב-Waze"
+      className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg hover:bg-muted"
+    >
+      <WazeIcon className="size-5" />
+    </a>
   );
 }
 
@@ -207,6 +247,14 @@ export function CalendarView() {
                               <Clock className="mt-0.5 size-3.5 shrink-0 text-primary" />
                               <div className="min-w-0 flex-1">
                                 <p className="text-xs font-semibold">{event.title}</p>
+                                {event.address ? (
+                                  <div className="mt-0.5 flex items-center gap-1">
+                                    <p className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
+                                      {event.address}
+                                    </p>
+                                    <WazeLink address={event.address} />
+                                  </div>
+                                ) : null}
                                 {event.note ? (
                                   <p className="truncate text-[11px] text-muted-foreground">{event.note}</p>
                                 ) : null}
@@ -308,6 +356,7 @@ function EventDialog({
   const [title, setTitle] = useState("");
   const [date, setDate] = useState(defaultDate);
   const [time, setTime] = useState("");
+  const [address, setAddress] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -317,6 +366,7 @@ function EventDialog({
     setTitle(event?.title ?? "");
     setDate(event?.date ?? defaultDate);
     setTime(event?.time ?? "");
+    setAddress(event?.address ?? "");
     setNote(event?.note ?? "");
     setError(null);
   }, [open, event, projects, defaultDate]);
@@ -345,6 +395,7 @@ function EventDialog({
             title: title.trim(),
             date,
             time,
+            address: address.trim(),
             note: note.trim(),
           });
         }}
@@ -367,14 +418,22 @@ function EventDialog({
             placeholder="פגישה עם הלקוח"
           />
         </Field>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="תאריך">
-            <Input type="date" value={date} onChange={(change) => setDate(change.target.value)} />
-          </Field>
-          <Field label="שעה">
-            <Input type="time" value={time} onChange={(change) => setTime(change.target.value)} />
-          </Field>
-        </div>
+        <Field label="תאריך">
+          <HebrewDateField value={date} onChange={setDate} />
+        </Field>
+        <Field label="שעה">
+          <Input type="time" value={time} onChange={(change) => setTime(change.target.value)} />
+        </Field>
+        <Field label="כתובת">
+          <div className="flex items-center gap-2">
+            <Input
+              value={address}
+              onChange={(change) => setAddress(change.target.value)}
+              placeholder="איפה נפגשים"
+            />
+            {address.trim() ? <WazeLink address={address.trim()} /> : null}
+          </div>
+        </Field>
         <Field label="הערה">
           <Input value={note} onChange={(change) => setNote(change.target.value)} placeholder="לא חובה" />
         </Field>

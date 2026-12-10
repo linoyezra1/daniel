@@ -6,6 +6,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Field } from "@/components/field";
+import { HebrewDateField } from "@/components/hebrew-date-field";
 import { useStore } from "@/lib/store";
 import { grossOf, roundMoney } from "@/lib/money";
 import { KIND_LABEL, PAY_LABEL, type Expense, type ExpenseKind, type PayType } from "@/lib/types";
@@ -411,10 +412,9 @@ export function ExpenseDialog({
         ) : null}
 
         <Field label="תאריך">
-          <Input
-            type="date"
+          <HebrewDateField
             value={form.date}
-            onChange={(event) => setForm((current) => ({ ...current, date: event.target.value }))}
+            onChange={(date) => setForm((current) => ({ ...current, date }))}
           />
         </Field>
 

@@ -67,6 +67,7 @@ export interface CalendarEvent {
   title: string;
   date: string;
   time: string;
+  address: string;
   note: string;
 }
 

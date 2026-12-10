@@ -86,6 +86,7 @@ export function seedState(): AppState {
         title: "פגישה עם הלקוח",
         date: "2026-12-09",
         time: "10:00",
+        address: "מחסני הצפון, אזור התעשייה",
         note: "תיאום המשך הגדר במחסן",
       },
     ] satisfies CalendarEvent[],
