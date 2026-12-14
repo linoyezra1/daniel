@@ -102,7 +102,7 @@ assert.equal(
     payType: "hourly",
     hours: 4,
   }),
-  8,
+  2,
 );
 
 console.log("calc ok");

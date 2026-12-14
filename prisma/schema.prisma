@@ -1,0 +1,99 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Project {
+  id                  String          @id
+  name                String
+  client              String
+  status              String
+  closingAmount       Float
+  closingIncludesVat  Boolean
+  notes               String          @default("")
+  quoteSnapshot       Json?
+  expenses            Expense[]
+  receipts            Receipt[]
+  calendarEvents      CalendarEvent[]
+  dayCharges          DayCharge[]
+}
+
+model Expense {
+  id           String    @id
+  projectId    String?
+  project      Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  kind         String
+  name         String
+  quantity     Float
+  unitPrice    Float
+  includesVat  Boolean
+  date         String
+  employeeId   String?
+  employee     Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  payType      String?
+  hours        Float?
+  fromTime     String?
+  toTime       String?
+}
+
+model Receipt {
+  id           String  @id
+  projectId    String
+  project      Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  amount       Float
+  includesVat  Boolean
+  date         String
+  note         String  @default("")
+}
+
+model Material {
+  id            String  @id
+  name          String  @unique
+  lastUnitPrice Float
+  includesVat   Boolean
+}
+
+model Employee {
+  id          String    @id
+  name        String
+  role        String    @default("")
+  payType     String
+  rate        Float
+  includesVat Boolean
+  expenses    Expense[]
+}
+
+model FixedExpense {
+  id          String  @id
+  name        String
+  category    String
+  frequency   String
+  amount      Float
+  includesVat Boolean
+}
+
+model CalendarEvent {
+  id        String  @id
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title     String
+  date      String
+  time      String  @default("")
+  address   String  @default("")
+  note      String  @default("")
+}
+
+model DayCharge {
+  date      String  @id
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model Settings {
+  id       String @id @default("default")
+  workDays Int    @default(22)
+}

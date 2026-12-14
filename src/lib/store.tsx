@@ -1,10 +1,8 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { normalizeName } from "./utils";
-import { normalizeState, seedState, STORAGE_KEY } from "./seed";
-import { normalizeWorkDays, overheadSummary, profitPercent, projectFigures } from "./calc";
-import type { AppState, CalendarEvent, DayCharge, Employee, Expense, FixedExpense, Material, Project, Receipt } from "./types";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { overheadSummary, profitPercent, projectFigures } from "./calc";
+import type { AppState, CalendarEvent, DayCharge, Employee, Expense, FixedExpense, Project, Receipt } from "./types";
 import { addMoney } from "./money";
 
 interface StoreValue {
@@ -40,48 +38,75 @@ const EMPTY: AppState = {
   dayCharges: [],
 };
 
-function upsert<T extends { id: string }>(list: T[], item: T, prepend: boolean) {
-  const exists = list.some((row) => row.id === item.id);
-  if (exists) return list.map((row) => (row.id === item.id ? item : row));
-  return prepend ? [item, ...list] : [...list, item];
+async function api<T>(path: string, method: string, body?: unknown): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!response.ok) {
+    throw new Error(`${method} ${path} failed`);
+  }
+  return response.json() as Promise<T>;
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AppState>(EMPTY);
   const [ready, setReady] = useState(false);
+  const stateRef = useRef(state);
+  const queueRef = useRef(Promise.resolve());
+  stateRef.current = state;
 
   useEffect(() => {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      try {
-        setState(normalizeState(JSON.parse(raw)));
-        setReady(true);
-        return;
-      } catch {
-        /* keep going and seed */
-      }
-    }
-    setState(seedState());
-    setReady(true);
+    let cancelled = false;
+    fetch("/api/state")
+      .then((response) => {
+        if (!response.ok) throw new Error("failed to load");
+        return response.json() as Promise<AppState>;
+      })
+      .then((next) => {
+        if (!cancelled) {
+          setState({
+            ...EMPTY,
+            ...next,
+            calendarEvents: next.calendarEvents ?? [],
+            dayCharges: next.dayCharges ?? [],
+            workDays: next.workDays || 22,
+          });
+        }
+      })
+      .catch((error) => {
+        console.error(error);
+      })
+      .finally(() => {
+        if (!cancelled) setReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  useEffect(() => {
-    if (!ready) return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  }, [ready, state]);
+  const apiFns = useMemo<Omit<StoreValue, "ready" | "state">>(() => {
+    const run = (work: () => Promise<void>) => {
+      queueRef.current = queueRef.current.then(work).catch((error) => console.error(error));
+    };
+    const apply = (payload: { state?: AppState }) => {
+      if (payload.state) setState(payload.state);
+    };
+    const current = () => stateRef.current;
 
-  const api = useMemo<Omit<StoreValue, "ready" | "state">>(() => {
     return {
       saveProject(project) {
-        setState((prev) => {
-          const previous = prev.projects.find((item) => item.id === project.id);
+        run(async () => {
+          const snapshot = current();
           let next = project;
+          const previous = snapshot.projects.find((item) => item.id === project.id);
           if (previous?.quoteSnapshot && !next.quoteSnapshot) {
             next = { ...next, quoteSnapshot: previous.quoteSnapshot };
           }
           if (previous && previous.status === "quote" && project.status !== "quote" && !previous.quoteSnapshot) {
-            const overhead = overheadSummary(prev.fixedExpenses, prev.workDays);
-            const figures = projectFigures(previous, prev.expenses, prev.receipts, overhead.daily);
+            const overhead = overheadSummary(snapshot.fixedExpenses, snapshot.workDays);
+            const figures = projectFigures(previous, snapshot.expenses, snapshot.receipts, overhead.daily);
             const spent = addMoney(figures.direct, figures.allocated).gross;
             next = {
               ...next,
@@ -90,10 +115,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 closingAmount: previous.closingAmount,
                 closingIncludesVat: previous.closingIncludesVat,
                 notes: previous.notes,
-                expenses: prev.expenses
+                expenses: snapshot.expenses
                   .filter((expense) => expense.projectId === project.id)
                   .map((expense) => ({ ...expense })),
-                receipts: prev.receipts
+                receipts: snapshot.receipts
                   .filter((receipt) => receipt.projectId === project.id)
                   .map((receipt) => ({ ...receipt })),
                 workDays: overhead.workDays,
@@ -102,107 +127,84 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               },
             };
           }
-          return { ...prev, projects: upsert(prev.projects, next, true) };
+          const exists = snapshot.projects.some((item) => item.id === project.id);
+          apply(
+            await api(exists ? `/api/projects/${project.id}` : "/api/projects", exists ? "PATCH" : "POST", next),
+          );
         });
       },
       removeProject(id) {
-        setState((prev) => ({
-          ...prev,
-          projects: prev.projects.filter((project) => project.id !== id),
-          expenses: prev.expenses.filter((expense) => expense.projectId !== id),
-          receipts: prev.receipts.filter((receipt) => receipt.projectId !== id),
-          calendarEvents: (prev.calendarEvents ?? []).filter((event) => event.projectId !== id),
-        }));
+        run(async () => apply(await api(`/api/projects/${id}`, "DELETE")));
       },
       saveExpense(expense) {
-        setState((prev) => {
-          const expenses = upsert(prev.expenses, expense, true);
-          let materials = prev.materials;
-          if (expense.kind === "material" && expense.name.trim()) {
-            const name = normalizeName(expense.name);
-            const idx = materials.findIndex((item) => normalizeName(item.name) === name);
-            const material: Material = {
-              id: idx >= 0 ? materials[idx].id : crypto.randomUUID(),
-              name,
-              lastUnitPrice: expense.unitPrice,
-              includesVat: expense.includesVat,
-            };
-            materials =
-              idx >= 0
-                ? materials.map((item, index) => (index === idx ? material : item))
-                : [...materials, material].sort((a, b) => a.name.localeCompare(b.name, "he"));
-          }
-          let employees = prev.employees;
-          if (expense.kind === "labor" && expense.employeeId) {
-            const related = expenses.filter(
-              (row) => row.kind === "labor" && row.employeeId === expense.employeeId,
-            );
-            const latest = related.reduce((best, row) => (row.date >= best.date ? row : best));
-            if (latest.id === expense.id) {
-              employees = employees.map((employee) =>
-                employee.id === expense.employeeId
-                  ? {
-                      ...employee,
-                      payType: expense.payType ?? employee.payType,
-                      rate: expense.unitPrice,
-                      includesVat: expense.includesVat,
-                    }
-                  : employee,
-              );
-            }
-          }
-          return { ...prev, expenses, materials, employees };
+        run(async () => {
+          const exists = current().expenses.some((item) => item.id === expense.id);
+          apply(
+            await api(exists ? `/api/expenses/${expense.id}` : "/api/expenses", exists ? "PATCH" : "POST", expense),
+          );
         });
       },
       removeExpense(id) {
-        setState((prev) => ({ ...prev, expenses: prev.expenses.filter((expense) => expense.id !== id) }));
+        run(async () => apply(await api(`/api/expenses/${id}`, "DELETE")));
       },
       saveReceipt(receipt) {
-        setState((prev) => ({ ...prev, receipts: upsert(prev.receipts, receipt, true) }));
+        run(async () => {
+          const exists = current().receipts.some((item) => item.id === receipt.id);
+          apply(
+            await api(exists ? `/api/receipts/${receipt.id}` : "/api/receipts", exists ? "PATCH" : "POST", receipt),
+          );
+        });
       },
       removeReceipt(id) {
-        setState((prev) => ({ ...prev, receipts: prev.receipts.filter((receipt) => receipt.id !== id) }));
+        run(async () => apply(await api(`/api/receipts/${id}`, "DELETE")));
       },
       saveEmployee(employee) {
-        setState((prev) => ({
-          ...prev,
-          employees: upsert(prev.employees, { ...employee, name: normalizeName(employee.name) }, true),
-        }));
+        run(async () => {
+          const exists = current().employees.some((item) => item.id === employee.id);
+          apply(
+            await api(exists ? `/api/employees/${employee.id}` : "/api/employees", exists ? "PATCH" : "POST", employee),
+          );
+        });
       },
       removeEmployee(id) {
-        setState((prev) => ({ ...prev, employees: prev.employees.filter((employee) => employee.id !== id) }));
+        run(async () => apply(await api(`/api/employees/${id}`, "DELETE")));
       },
       saveFixed(item) {
-        setState((prev) => ({ ...prev, fixedExpenses: upsert(prev.fixedExpenses, item, true) }));
+        run(async () => {
+          const exists = current().fixedExpenses.some((row) => row.id === item.id);
+          apply(
+            await api(exists ? `/api/fixed-expenses/${item.id}` : "/api/fixed-expenses", exists ? "PATCH" : "POST", item),
+          );
+        });
       },
       removeFixed(id) {
-        setState((prev) => ({
-          ...prev,
-          fixedExpenses: prev.fixedExpenses.filter((item) => item.id !== id),
-        }));
+        run(async () => apply(await api(`/api/fixed-expenses/${id}`, "DELETE")));
       },
       saveCalendarEvent(event) {
-        setState((prev) => ({ ...prev, calendarEvents: upsert(prev.calendarEvents ?? [], event, true) }));
+        run(async () => {
+          const exists = (current().calendarEvents ?? []).some((item) => item.id === event.id);
+          apply(
+            await api(
+              exists ? `/api/calendar-events/${event.id}` : "/api/calendar-events",
+              exists ? "PATCH" : "POST",
+              event,
+            ),
+          );
+        });
       },
       removeCalendarEvent(id) {
-        setState((prev) => ({
-          ...prev,
-          calendarEvents: (prev.calendarEvents ?? []).filter((event) => event.id !== id),
-        }));
+        run(async () => apply(await api(`/api/calendar-events/${id}`, "DELETE")));
       },
       setWorkDays(days) {
-        setState((prev) => ({ ...prev, workDays: normalizeWorkDays(days) }));
+        run(async () => apply(await api("/api/settings", "PATCH", { workDays: days })));
       },
       setDayCharge(charge) {
-        setState((prev) => {
-          const rest = (prev.dayCharges ?? []).filter((item) => item.date !== charge.date);
-          return { ...prev, dayCharges: [...rest, charge] };
-        });
+        run(async () => apply(await api("/api/day-charges", "POST", charge)));
       },
     };
   }, []);
 
-  const value = useMemo<StoreValue>(() => ({ ready, state, ...api }), [api, ready, state]);
+  const value = useMemo<StoreValue>(() => ({ ready, state, ...apiFns }), [apiFns, ready, state]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
