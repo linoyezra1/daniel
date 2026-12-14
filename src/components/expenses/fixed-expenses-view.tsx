@@ -9,7 +9,8 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/field";
-import { annualize, overheadSummary } from "@/lib/calc";
+import { VatCheck } from "@/components/vat-check";
+import { annualize, normalizeWorkDays, overheadSummary } from "@/lib/calc";
 import { grossOf } from "@/lib/money";
 import { useStore } from "@/lib/store";
 import {
@@ -22,11 +23,15 @@ import {
 import { cn, formatCurrency, parseAmount, uid } from "@/lib/utils";
 
 export function FixedExpensesView() {
-  const { ready, state, saveFixed, removeFixed } = useStore();
+  const { ready, state, saveFixed, removeFixed, setWorkDays } = useStore();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<FixedExpense | null>(null);
   const [pending, setPending] = useState<FixedExpense | null>(null);
-  const overhead = useMemo(() => overheadSummary(state.fixedExpenses), [state.fixedExpenses]);
+  const [daysDraft, setDaysDraft] = useState<string | null>(null);
+  const overhead = useMemo(
+    () => overheadSummary(state.fixedExpenses, state.workDays),
+    [state.fixedExpenses, state.workDays],
+  );
 
   if (!ready) {
     return (
@@ -61,19 +66,63 @@ export function FixedExpensesView() {
         }
       />
       <PageBody>
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-3">
           <StatCard label="סה״כ שנתי" amount={overhead.annual.gross} />
           <StatCard label="לחודש" amount={overhead.monthly.gross} hint="השנתי חלקי 12" />
           <StatCard
-            label="ליום לפי 365"
-            amount={overhead.daily365.gross}
-            hint="זה הסכום שמועמס על כל יום עבודה"
+            label="עלות יום עבודה קבועה"
+            amount={overhead.daily.gross}
+            hint="החודש חלקי ימי העבודה, וזה הסכום שנכנס לכל יום עבודה בפרויקט"
+            action={
+              daysDraft == null ? (
+                <button
+                  type="button"
+                  className="text-[11px] font-medium text-primary"
+                  onClick={() => setDaysDraft(String(state.workDays))}
+                >
+                  עריכה
+                </button>
+              ) : null
+            }
           />
-          <StatCard label="ליום לפי 30" amount={overhead.daily30.gross} hint="החודש חלקי 30, לתצוגה" />
+        </div>
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-card px-3 py-2 text-xs ring-1 ring-foreground/10">
+          <span>חלוקה ל-</span>
+          {daysDraft == null ? (
+            <span className="font-semibold tabular-nums">{state.workDays}</span>
+          ) : (
+            <Input
+              inputMode="numeric"
+              value={daysDraft}
+              autoFocus
+              className="h-7 w-16"
+              onChange={(event) => setDaysDraft(event.target.value)}
+              onBlur={() => {
+                const next = normalizeWorkDays(Number(daysDraft));
+                setWorkDays(next);
+                setDaysDraft(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+          )}
+          <span>ימי עבודה בחודש</span>
+          {daysDraft == null ? (
+            <button
+              type="button"
+              className="font-medium text-primary"
+              onClick={() => setDaysDraft(String(state.workDays))}
+            >
+              עריכה
+            </button>
+          ) : null}
         </div>
         <p className="rounded-xl bg-primary/5 px-3 py-3 text-xs leading-relaxed ring-1 ring-primary/10">
-          העמסה בפרויקט = ימי העבודה בפועל × {formatCurrency(overhead.daily365.gross)} ליום. חד-פעמי נספר פעם אחת
-          בסיכום השנתי.
+          עלות יום עבודה קבועה בפרויקט = ימי העבודה בפועל × {formatCurrency(overhead.daily.gross)} ליום. חד-פעמי
+          נספר פעם אחת בסיכום השנתי.
         </p>
         <ExpenseGroup
           title="הוצאות קבועות"
@@ -222,6 +271,7 @@ function FixedDialog({
   const [category, setCategory] = useState<FixedCategory>("fixed");
   const [frequency, setFrequency] = useState<FixedFrequency>("monthly");
   const [amount, setAmount] = useState("");
+  const [includesVat, setIncludesVat] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const parsed = parseAmount(amount);
 
@@ -230,7 +280,8 @@ function FixedDialog({
     setName(item?.name ?? "");
     setCategory(item?.category ?? "fixed");
     setFrequency(item?.frequency ?? "monthly");
-    setAmount(item ? String(grossOf(item.amount, item.includesVat)) : "");
+    setAmount(item ? String(item.amount) : "");
+    setIncludesVat(item?.includesVat ?? false);
     setError(null);
   }, [open, item]);
 
@@ -254,7 +305,7 @@ function FixedDialog({
             category,
             frequency,
             amount: parsed,
-            includesVat: true,
+            includesVat,
           });
         }}
       >
@@ -305,6 +356,12 @@ function FixedDialog({
         </Field>
         <Field label="סכום">
           <Input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0" />
+          <VatCheck checked={includesVat} onChange={setIncludesVat} />
+          {Number.isFinite(parsed) && parsed > 0 ? (
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              סכום לחישוב {formatCurrency(grossOf(parsed, includesVat))}
+            </p>
+          ) : null}
         </Field>
         {error ? <p className="text-xs font-medium text-destructive">{error}</p> : null}
         <div className="grid grid-cols-2 gap-2">

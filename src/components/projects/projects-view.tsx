@@ -11,11 +11,15 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Field } from "@/components/field";
-import { overheadSummary, portfolio } from "@/lib/calc";
-import { addMoney, grossOf } from "@/lib/money";
+import { HebrewDateField } from "@/components/hebrew-date-field";
+import { VatCheck } from "@/components/vat-check";
+import { overheadSummary, portfolio, profitPercent, projectTouchesRange } from "@/lib/calc";
+import { addMoney, grossOf, sumMoney } from "@/lib/money";
 import { useStore } from "@/lib/store";
 import { type Project, type ProjectStatus } from "@/lib/types";
-import { cn, formatCurrency, parseAmount, uid } from "@/lib/utils";
+import { cn, formatCurrency, formatPercent, parseAmount, uid } from "@/lib/utils";
+
+const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
 
 const FILTERS: Array<{ id: "all" | ProjectStatus; label: string }> = [
   { id: "all", label: "הכל" },
@@ -29,18 +33,47 @@ export function ProjectsView() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
   const [open, setOpen] = useState(false);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [yearPick, setYearPick] = useState("");
+  const [monthPick, setMonthPick] = useState("");
 
-  const overhead = useMemo(() => overheadSummary(state.fixedExpenses), [state.fixedExpenses]);
+  const overhead = useMemo(
+    () => overheadSummary(state.fixedExpenses, state.workDays),
+    [state.fixedExpenses, state.workDays],
+  );
   const board = useMemo(
-    () => portfolio(state.projects, state.expenses, state.receipts, overhead.daily365),
-    [overhead.daily365, state.expenses, state.projects, state.receipts],
+    () => portfolio(state.projects, state.expenses, state.receipts, overhead.daily),
+    [overhead.daily, state.expenses, state.projects, state.receipts],
   );
 
   const visible = board.rows.filter(({ project }) => {
     if (filter !== "all" && project.status !== filter) return false;
+    if (!projectTouchesRange(project.id, state.expenses, state.receipts, from, to)) return false;
     const hay = `${project.name} ${project.client}`.toLowerCase();
     return hay.includes(query.trim().toLowerCase());
   });
+  const summaryRows = board.rows.filter(
+    (row) =>
+      row.project.status !== "quote" &&
+      projectTouchesRange(row.project.id, state.expenses, state.receipts, from, to),
+  );
+  const summary = {
+    closing: sumMoney(summaryRows.map((row) => row.closing)),
+    direct: sumMoney(summaryRows.map((row) => row.direct)),
+    allocated: sumMoney(summaryRows.map((row) => row.allocated)),
+    profit: sumMoney(summaryRows.map((row) => row.profit)),
+  };
+
+  function applyMonth(year: string, month: string) {
+    setYearPick(year);
+    setMonthPick(month);
+    if (!year || !month) return;
+    const monthIndex = Number(month) - 1;
+    const last = new Date(Number(year), monthIndex + 1, 0).getDate();
+    setFrom(`${year}-${month}-01`);
+    setTo(`${year}-${month}-${String(last).padStart(2, "0")}`);
+  }
 
   if (!ready) {
     return (
@@ -68,13 +101,14 @@ export function ProjectsView() {
       />
       <PageBody>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
-          <StatCard label="מחירי סגירה" amount={board.closing.gross} />
-          <StatCard label="הוצאות ישירות" amount={board.direct.gross} />
-          <StatCard label="העמסת קבועות" amount={board.allocated.gross} />
-          <StatCard label="רווח נקי" amount={board.profit.gross} tone="profit" />
+          <StatCard label="מחירי סגירה" amount={summary.closing.gross} />
+          <StatCard label="הוצאות ישירות" amount={summary.direct.gross} />
+          <StatCard label="עלות יום עבודה קבועה" amount={summary.allocated.gross} />
+          <StatCard label="רווח נקי" amount={summary.profit.gross} tone="profit" />
         </div>
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          הסיכום כולל את כל הפרויקטים, גם הצעות מחיר. ההוצאות בכרטיס הן הוצאות ישירות ועוד העמסת הקבועות.
+          הסיכום לא כולל הצעות מחיר. הצעת מחיר היא סימולציה ולא נספרת בדוחות. ההוצאות בכרטיס הן הוצאות ישירות
+          ועוד עלות יום עבודה קבועה.
         </p>
 
         <div className="relative">
@@ -85,6 +119,65 @@ export function ProjectsView() {
             placeholder="חיפוש לפי פרויקט או לקוח"
             className="pr-9"
           />
+        </div>
+
+        <div className="grid gap-2 rounded-xl bg-card p-3 ring-1 ring-foreground/10 sm:grid-cols-2">
+          <Field label="מתאריך">
+            <HebrewDateField
+              value={from}
+              emptyLabel="כל התאריכים"
+              onChange={(value) => {
+                setFrom(value);
+                setYearPick("");
+                setMonthPick("");
+              }}
+            />
+          </Field>
+          <Field label="עד תאריך">
+            <HebrewDateField
+              value={to}
+              emptyLabel="כל התאריכים"
+              onChange={(value) => {
+                setTo(value);
+                setYearPick("");
+                setMonthPick("");
+              }}
+            />
+          </Field>
+          <Field label="שנה">
+            <NativeSelect value={yearPick} onChange={(event) => applyMonth(event.target.value, monthPick)}>
+              <option value="">כל השנים</option>
+              {[2024, 2025, 2026, 2027, 2028].map((year) => (
+                <option key={year} value={year}>
+                  {year}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label="חודש">
+            <NativeSelect value={monthPick} onChange={(event) => applyMonth(yearPick, event.target.value)}>
+              <option value="">כל החודשים</option>
+              {MONTHS.map((name, index) => (
+                <option key={name} value={String(index + 1).padStart(2, "0")}>
+                  {name}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          {from || to ? (
+            <button
+              type="button"
+              className="text-xs font-medium text-primary sm:col-span-2"
+              onClick={() => {
+                setFrom("");
+                setTo("");
+                setYearPick("");
+                setMonthPick("");
+              }}
+            >
+              ניקוי סינון תאריכים
+            </button>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap gap-1.5">
@@ -126,6 +219,7 @@ export function ProjectsView() {
                     <th className="px-3 py-2 text-right font-medium">מחיר סגירה</th>
                     <th className="px-3 py-2 text-right font-medium">הוצאות</th>
                     <th className="px-3 py-2 text-right font-medium">רווח / הפסד</th>
+                    <th className="px-3 py-2 text-right font-medium">אחוז רווח</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -144,6 +238,12 @@ export function ProjectsView() {
                         <td className="px-3 py-3 tabular-nums">{formatCurrency(spent.gross)}</td>
                         <td className="px-3 py-3">
                           <ProfitText amount={row.profit.gross} />
+                        </td>
+                        <td className="px-3 py-3">
+                          <ProfitText
+                            amount={row.profit.gross}
+                            text={formatPercent(profitPercent(row.closing.gross, spent.gross))}
+                          />
                         </td>
                       </tr>
                     );
@@ -176,10 +276,15 @@ function ProjectCard({
           <StatusCube status={row.project.status} />
         </div>
         <p className="mt-0.5 truncate text-xs text-muted-foreground">{row.project.client}</p>
-        <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
+        <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
           <Metric label="סגירה" value={formatCurrency(row.closing.gross)} />
           <Metric label="הוצאות" value={formatCurrency(spent.gross)} />
           <Metric label={row.profit.gross < 0 ? "הפסד" : "רווח"} value={formatCurrency(Math.abs(row.profit.gross))} profit={row.profit.gross} />
+          <Metric
+            label="אחוז רווח"
+            value={formatPercent(profitPercent(row.closing.gross, spent.gross))}
+            profit={row.closing.gross > 0 ? row.profit.gross : undefined}
+          />
         </div>
       </div>
       <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
@@ -203,10 +308,10 @@ function Metric({ label, value, profit }: { label: string; value: string; profit
   );
 }
 
-function ProfitText({ amount }: { amount: number }) {
+function ProfitText({ amount, text }: { amount: number; text?: string }) {
   return (
     <p className={cn("font-semibold tabular-nums", amount > 0 ? "text-success" : amount < 0 ? "text-destructive" : "")}>
-      {formatCurrency(amount)}
+      {text ?? formatCurrency(amount)}
     </p>
   );
 }
@@ -226,6 +331,7 @@ export function ProjectDialog({
   const [client, setClient] = useState("");
   const [status, setStatus] = useState<ProjectStatus>("active");
   const [amount, setAmount] = useState("");
+  const [includesVat, setIncludesVat] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -233,7 +339,8 @@ export function ProjectDialog({
     setName(project?.name ?? "");
     setClient(project?.client ?? "");
     setStatus(project?.status ?? "active");
-    setAmount(project ? String(grossOf(project.closingAmount, project.closingIncludesVat)) : "");
+    setAmount(project ? String(project.closingAmount) : "");
+    setIncludesVat(project?.closingIncludesVat ?? false);
     setError(null);
     // Snapshot the project only when the dialog opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -257,8 +364,9 @@ export function ProjectDialog({
       client: client.trim(),
       status,
       closingAmount: parsed,
-      closingIncludesVat: true,
+      closingIncludesVat: includesVat,
       notes: project?.notes ?? "",
+      quoteSnapshot: project?.quoteSnapshot,
     });
     onClose();
   }
@@ -281,6 +389,12 @@ export function ProjectDialog({
         </Field>
         <Field label="מחיר סגירה">
           <Input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0" />
+          <VatCheck checked={includesVat} onChange={setIncludesVat} />
+          {Number.isFinite(parsed) && parsed > 0 ? (
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              סכום לחישוב {formatCurrency(grossOf(parsed, includesVat))}
+            </p>
+          ) : null}
         </Field>
         {error ? <p className="text-xs font-medium text-destructive">{error}</p> : null}
         <div className="grid grid-cols-2 gap-2 pt-1">

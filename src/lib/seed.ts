@@ -1,3 +1,4 @@
+import { normalizeWorkDays } from "./calc";
 import type { AppState, CalendarEvent } from "./types";
 
 export const STORAGE_KEY = "metal-shop-crm-v1";
@@ -79,6 +80,7 @@ export function seedState(): AppState {
       { id: "exp-t7", projectId: "prj-stairs", kind: "equipment", name: "במה", quantity: 1, unitPrice: 900, includesVat: true, date: "2026-11-26" },
       { id: "exp-shop", projectId: null, kind: "labor", name: "רועי מזרחי", quantity: 1, unitPrice: 480, includesVat: false, date: "2026-12-05", employeeId: "emp-roei", payType: "daily" },
     ],
+    workDays: 22,
     calendarEvents: [
       {
         id: "evt-fence-meet",
@@ -107,5 +109,6 @@ export function normalizeState(input: unknown): AppState {
     employees: asArray(data.employees),
     fixedExpenses: asArray(data.fixedExpenses),
     calendarEvents: asArray(data.calendarEvents),
+    workDays: normalizeWorkDays(Number(data.workDays)),
   };
 }

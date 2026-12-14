@@ -11,6 +11,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Field } from "@/components/field";
+import { includesVatFromCheck, VatCheck } from "@/components/vat-check";
 import { grossOf } from "@/lib/money";
 import { useStore } from "@/lib/store";
 import { PAY_LABEL, type Employee, type PayType } from "@/lib/types";
@@ -29,8 +30,13 @@ export function EmployeesView() {
 
   const journal = useMemo(() => {
     if (!projectId) return [];
-    return state.expenses.filter((expense) => expense.kind === "labor" && expense.projectId === projectId);
-  }, [projectId, state.expenses]);
+    return state.expenses.filter(
+      (expense) =>
+        expense.kind === "labor" &&
+        expense.projectId === projectId &&
+        state.projects.find((project) => project.id === projectId)?.status !== "quote",
+    );
+  }, [projectId, state.expenses, state.projects]);
 
   if (!ready) {
     return (
@@ -113,7 +119,9 @@ export function EmployeesView() {
           <p className="text-xs text-muted-foreground">בחרו פרויקט כדי לראות כמה ימי עבודה היו, ומי עבד בכל יום.</p>
           <NativeSelect value={projectId} onChange={(event) => setProjectId(event.target.value)}>
             <option value="">בחרו פרויקט</option>
-            {state.projects.map((project) => (
+            {state.projects
+              .filter((project) => project.status !== "quote")
+              .map((project) => (
               <option key={project.id} value={project.id}>
                 {project.name}
               </option>
@@ -163,6 +171,7 @@ export function EmployeeDialog({
   const [role, setRole] = useState("");
   const [payType, setPayType] = useState<PayType>("daily");
   const [rate, setRate] = useState("");
+  const [addVat, setAddVat] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const parsed = parseAmount(rate);
 
@@ -171,7 +180,8 @@ export function EmployeeDialog({
     setName(employee?.name ?? "");
     setRole(employee?.role ?? "");
     setPayType(employee?.payType ?? "daily");
-    setRate(employee ? String(grossOf(employee.rate, employee.includesVat)) : "");
+    setRate(employee ? String(employee.rate) : "");
+    setAddVat(employee ? !employee.includesVat : false);
     setError(null);
   }, [open, employee]);
 
@@ -195,7 +205,7 @@ export function EmployeeDialog({
             role: role.trim(),
             payType,
             rate: parsed,
-            includesVat: true,
+            includesVat: includesVatFromCheck(addVat, true),
           });
           onClose();
         }}
@@ -230,6 +240,12 @@ export function EmployeeDialog({
         </Field>
         <Field label={payType === "hourly" ? "תעריף לשעה" : "תעריף ליום"}>
           <Input inputMode="decimal" value={rate} onChange={(event) => setRate(event.target.value)} placeholder="0" />
+          <VatCheck labor checked={addVat} onChange={setAddVat} />
+          {Number.isFinite(parsed) && parsed > 0 ? (
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              סכום לחישוב {formatCurrency(grossOf(parsed, includesVatFromCheck(addVat, true)))}
+            </p>
+          ) : null}
         </Field>
         <p className="text-[11px] text-muted-foreground">התעריף ישמש כברירת מחדל בפעם הבאה. ימים קודמים לא משתנים.</p>
         {error ? <p className="text-xs font-medium text-destructive">{error}</p> : null}

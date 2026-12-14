@@ -35,6 +35,11 @@ export function formatCurrency(amount: number | null | undefined): string {
   }).format(amount);
 }
 
+export function formatPercent(value: number | null) {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return `${value.toLocaleString("he-IL", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+}
+
 export function formatQty(n: number) {
   if (!Number.isFinite(n)) return "0";
   return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);

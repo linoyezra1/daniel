@@ -32,9 +32,9 @@ function toIso(year: number, month: number, day: number) {
   return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-function formatHebrew(value: string) {
+function formatHebrew(value: string, emptyLabel: string) {
   const parsed = parseIso(value);
-  if (!parsed) return "בחרו תאריך";
+  if (!parsed) return emptyLabel;
   const date = new Date(parsed.year, parsed.month, parsed.day);
   return `יום ${WEEKDAYS[date.getDay()]}, ${parsed.day} ב${MONTHS[parsed.month]} ${parsed.year}`;
 }
@@ -42,9 +42,11 @@ function formatHebrew(value: string) {
 export function HebrewDateField({
   value,
   onChange,
+  emptyLabel = "בחרו תאריך",
 }: {
   value: string;
   onChange: (value: string) => void;
+  emptyLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -82,7 +84,7 @@ export function HebrewDateField({
           parsed ? "text-foreground" : "text-muted-foreground",
         )}
       >
-        {formatHebrew(value)}
+        {formatHebrew(value, emptyLabel)}
       </button>
       {open ? (
         <div className="mt-1 rounded-xl border border-border bg-popover p-2 shadow-lg">

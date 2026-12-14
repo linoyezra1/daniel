@@ -6,12 +6,14 @@ export function StatCard({
   hint,
   tone = "default",
   action,
+  display,
 }: {
   label: string;
   amount: number;
   hint?: string;
   tone?: "default" | "profit";
   action?: React.ReactNode;
+  display?: string;
 }) {
   const colored =
     tone === "profit"
@@ -29,7 +31,7 @@ export function StatCard({
         {action}
       </div>
       <p className={cn("mt-2 text-lg font-bold tabular-nums leading-none md:text-xl", colored)}>
-        {formatCurrency(amount)}
+        {display ?? formatCurrency(amount)}
       </p>
       {hint ? <p className="mt-2 text-[11px] leading-snug text-muted-foreground">{hint}</p> : null}
     </div>

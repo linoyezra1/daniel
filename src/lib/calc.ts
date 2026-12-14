@@ -1,6 +1,8 @@
 import type { Expense, FixedExpense, Project, Receipt } from "./types";
 import { moneyParts, roundMoney, scaleMoney, sumMoney, type Money } from "./money";
 
+export const DEFAULT_WORK_DAYS = 22;
+
 export function expenseMoney(expense: Expense): Money {
   return moneyParts(expense.quantity * expense.unitPrice, expense.includesVat);
 }
@@ -15,24 +17,46 @@ export function annualize(item: FixedExpense): Money {
   };
 }
 
-export function overheadSummary(fixed: FixedExpense[]) {
+export function overheadSummary(fixed: FixedExpense[], workDays = DEFAULT_WORK_DAYS) {
   const annual = sumMoney(fixed.map(annualize));
   const monthly: Money = {
     net: roundMoney(annual.net / 12),
     vat: roundMoney(annual.vat / 12),
     gross: roundMoney(annual.gross / 12),
   };
-  const daily365: Money = {
-    net: roundMoney(annual.net / 365),
-    vat: roundMoney(annual.vat / 365),
-    gross: roundMoney(annual.gross / 365),
+  const days = normalizeWorkDays(workDays);
+  const daily: Money = {
+    net: roundMoney(monthly.net / days),
+    vat: roundMoney(monthly.vat / days),
+    gross: roundMoney(monthly.gross / days),
   };
-  const daily30: Money = {
-    net: roundMoney(monthly.net / 30),
-    vat: roundMoney(monthly.vat / 30),
-    gross: roundMoney(monthly.gross / 30),
-  };
-  return { annual, monthly, daily365, daily30 };
+  return { annual, monthly, daily, workDays: days };
+}
+
+export function normalizeWorkDays(value: number) {
+  if (!Number.isFinite(value)) return DEFAULT_WORK_DAYS;
+  return Math.min(31, Math.max(1, Math.round(value)));
+}
+
+export function profitPercent(closingGross: number, expensesGross: number) {
+  if (!(closingGross > 0)) return null;
+  return Math.round((((closingGross - expensesGross) / closingGross) * 100) * 10) / 10;
+}
+
+export function projectTouchesRange(
+  projectId: string,
+  expenses: Expense[],
+  receipts: Receipt[],
+  from: string,
+  to: string,
+) {
+  if (!from && !to) return true;
+  const dates = [
+    ...expenses.filter((expense) => expense.projectId === projectId).map((expense) => expense.date),
+    ...receipts.filter((receipt) => receipt.projectId === projectId).map((receipt) => receipt.date),
+  ];
+  if (dates.length === 0) return false;
+  return dates.some((date) => (!from || date >= from) && (!to || date <= to));
 }
 
 export function projectWorkDates(expenses: Expense[], projectId: string) {
@@ -86,12 +110,13 @@ export function portfolio(
     project,
     ...projectFigures(project, expenses, receipts, dailyOverhead),
   }));
+  const counted = rows.filter((row) => row.project.status !== "quote");
   return {
     rows,
-    closing: sumMoney(rows.map((row) => row.closing)),
-    direct: sumMoney(rows.map((row) => row.direct)),
-    allocated: sumMoney(rows.map((row) => row.allocated)),
-    profit: sumMoney(rows.map((row) => row.profit)),
+    closing: sumMoney(counted.map((row) => row.closing)),
+    direct: sumMoney(counted.map((row) => row.direct)),
+    allocated: sumMoney(counted.map((row) => row.allocated)),
+    profit: sumMoney(counted.map((row) => row.profit)),
   };
 }
 
@@ -118,8 +143,14 @@ export function groupLaborByDate(entries: Expense[]): DayGroup[] {
 }
 
 export function employeeWork(employeeId: string, expenses: Expense[], projects: Project[]) {
+  const quoteIds = new Set(projects.filter((project) => project.status === "quote").map((project) => project.id));
   const rows = expenses
-    .filter((expense) => expense.kind === "labor" && expense.employeeId === employeeId)
+    .filter(
+      (expense) =>
+        expense.kind === "labor" &&
+        expense.employeeId === employeeId &&
+        !(expense.projectId && quoteIds.has(expense.projectId)),
+    )
     .sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name, "he"));
 
   const keys = [...new Set(rows.map((row) => row.projectId ?? ""))];

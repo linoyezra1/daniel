@@ -18,16 +18,18 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/field";
 import { HebrewDateField } from "@/components/hebrew-date-field";
-import { expenseMoney, overheadSummary, projectFigures } from "@/lib/calc";
-import { grossOf } from "@/lib/money";
+import { VatCheck } from "@/components/vat-check";
+import { expenseMoney, overheadSummary, profitPercent, projectFigures } from "@/lib/calc";
+import { addMoney, grossOf } from "@/lib/money";
 import { useStore } from "@/lib/store";
 import { KIND_LABEL, type Expense, type ExpenseKind, type Receipt } from "@/lib/types";
-import { cn, daysLabel, formatCurrency, formatDate, formatQty, parseAmount, todayISO, uid } from "@/lib/utils";
+import { cn, daysLabel, formatCurrency, formatDate, formatPercent, formatQty, parseAmount, todayISO, uid } from "@/lib/utils";
 
 const FILTERS: Array<{ id: "all" | ExpenseKind; label: string }> = [
   { id: "all", label: "הכל" },
   { id: "material", label: "חומרי גלם" },
   { id: "labor", label: "עובדים" },
+  { id: "fuel", label: "דלק" },
   { id: "equipment", label: "ציוד" },
   { id: "other", label: "אחר" },
 ];
@@ -44,12 +46,34 @@ export function ProjectDetailView({ id }: { id: string }) {
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [editingReceipt, setEditingReceipt] = useState<Receipt | null>(null);
   const [pendingReceipt, setPendingReceipt] = useState<Receipt | null>(null);
+  const [viewQuote, setViewQuote] = useState(false);
+
+  useEffect(() => {
+    setViewQuote(false);
+  }, [id]);
 
   const project = state.projects.find((item) => item.id === id);
-  const overhead = useMemo(() => overheadSummary(state.fixedExpenses), [state.fixedExpenses]);
+  const overhead = useMemo(
+    () => overheadSummary(state.fixedExpenses, state.workDays),
+    [state.fixedExpenses, state.workDays],
+  );
+  const snapshot = project?.quoteSnapshot;
+  const viewingQuote = Boolean(viewQuote && snapshot && project && project.status !== "quote");
+  const viewProject =
+    viewingQuote && project && snapshot
+      ? {
+          ...project,
+          closingAmount: snapshot.closingAmount,
+          closingIncludesVat: snapshot.closingIncludesVat,
+          notes: snapshot.notes,
+        }
+      : project;
+  const sourceExpenses = viewingQuote && snapshot ? snapshot.expenses : state.expenses;
+  const sourceReceipts = viewingQuote && snapshot ? snapshot.receipts : state.receipts;
+  const dailyOverhead = viewingQuote && snapshot ? snapshot.daily : overhead.daily;
   const figures = useMemo(
-    () => (project ? projectFigures(project, state.expenses, state.receipts, overhead.daily365) : null),
-    [overhead.daily365, project, state.expenses, state.receipts],
+    () => (viewProject ? projectFigures(viewProject, sourceExpenses, sourceReceipts, dailyOverhead) : null),
+    [dailyOverhead, sourceExpenses, sourceReceipts, viewProject],
   );
 
   if (!ready) {
@@ -74,13 +98,14 @@ export function ProjectDetailView({ id }: { id: string }) {
     );
   }
 
-  const rows = state.expenses
+  const rows = sourceExpenses
     .filter((expense) => expense.projectId === project.id && (filter === "all" || expense.kind === filter))
     .sort((a, b) => b.date.localeCompare(a.date));
-  const labor = state.expenses.filter((expense) => expense.projectId === project.id && expense.kind === "labor");
-  const receipts = state.receipts
+  const labor = sourceExpenses.filter((expense) => expense.projectId === project.id && expense.kind === "labor");
+  const receipts = sourceReceipts
     .filter((receipt) => receipt.projectId === project.id)
     .sort((a, b) => b.date.localeCompare(a.date));
+  const percent = profitPercent(figures.closing.gross, addMoney(figures.direct, figures.allocated).gross);
 
   const balanceHint =
     figures.balanceGross > 0.004
@@ -102,41 +127,70 @@ export function ProjectDetailView({ id }: { id: string }) {
         }
         back={<Back />}
         action={
-          <div className="flex items-center gap-1.5">
-            <Button size="icon" variant="ghost" aria-label="עריכת פרויקט" onClick={() => setEditOpen(true)}>
-              <Pencil />
-            </Button>
-            <Button
-              onClick={() => {
-                setEditingExpense(null);
-                setExpenseOpen(true);
-              }}
-            >
-              <Plus />
-              הוצאה
-            </Button>
-          </div>
+          viewingQuote ? null : (
+            <div className="flex items-center gap-1.5">
+              <Button size="icon" variant="ghost" aria-label="עריכת פרויקט" onClick={() => setEditOpen(true)}>
+                <Pencil />
+              </Button>
+              <Button
+                onClick={() => {
+                  setEditingExpense(null);
+                  setExpenseOpen(true);
+                }}
+              >
+                <Plus />
+                הוצאה
+              </Button>
+            </div>
+          )
         }
       />
-      <PageBody>
+      <PageBody className={viewingQuote ? "bg-zinc-100" : undefined}>
+        {project.status !== "quote" && snapshot ? (
+          <button
+            type="button"
+            onClick={() => setViewQuote((current) => !current)}
+            className="rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-primary"
+          >
+            {viewingQuote ? "חזרה לנתונים בפועל" : "צפה בהצעת המחיר המקורית (סימולציה)"}
+          </button>
+        ) : null}
+        {viewingQuote ? (
+          <div className="rounded-xl bg-zinc-200 px-3 py-3 text-sm font-semibold text-zinc-800">
+            מצב צפייה בהצעת המחיר המקורית - נתוני תחזית בלבד
+          </div>
+        ) : null}
+        {project.status === "quote" ? (
+          <div className="rounded-xl bg-sky-100 px-3 py-3 text-sm text-sky-950">
+            הצעת מחיר — סימולציה. ההוצאות, ההכנסות ושיבוצי העובדים לא נכללים בדוחות ולא מופיעים ביומן.
+          </div>
+        ) : null}
         <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
           <StatCard
             label="מחיר סגירה"
             amount={figures.closing.gross}
             action={
-              <button type="button" className="text-[11px] font-medium text-primary" onClick={() => setEditOpen(true)}>
-                עריכה
-              </button>
+              viewingQuote ? null : (
+                <button type="button" className="text-[11px] font-medium text-primary" onClick={() => setEditOpen(true)}>
+                  עריכה
+                </button>
+              )
             }
           />
           <StatCard label="הכנסות בפועל" amount={figures.income.gross} hint={balanceHint} />
           <StatCard label="הוצאות ישירות" amount={figures.direct.gross} />
           <StatCard
-            label="העמסת הוצאות קבועות"
+            label="עלות יום עבודה קבועה"
             amount={figures.allocated.gross}
-            hint={`${daysLabel(figures.workDates.length)} · ${formatCurrency(overhead.daily365.gross)} ליום`}
+            hint={`${daysLabel(figures.workDates.length)} · ${formatCurrency(dailyOverhead.gross)} ליום`}
           />
           <StatCard label="רווח נקי" amount={figures.profit.gross} tone="profit" />
+          <StatCard
+            label="אחוז רווח"
+            amount={percent ?? 0}
+            display={formatPercent(percent)}
+            tone={percent == null ? "default" : "profit"}
+          />
         </div>
 
         <section className="space-y-2">
@@ -169,6 +223,7 @@ export function ProjectDetailView({ id }: { id: string }) {
                   <ExpenseCard
                     key={expense.id}
                     expense={expense}
+                    readOnly={viewingQuote}
                     onEdit={() => {
                       setEditingExpense(expense);
                       setExpenseOpen(true);
@@ -200,13 +255,15 @@ export function ProjectDetailView({ id }: { id: string }) {
                           <td className="px-3 py-2.5 tabular-nums">{formatQty(expense.quantity)}</td>
                           <td className="px-3 py-2.5 tabular-nums">{formatCurrency(money.gross)}</td>
                           <td className="px-3 py-2.5">
-                            <RowActions
-                              onEdit={() => {
-                                setEditingExpense(expense);
-                                setExpenseOpen(true);
-                              }}
-                              onDelete={() => setPendingDelete(expense)}
-                            />
+                            {viewingQuote ? null : (
+                              <RowActions
+                                onEdit={() => {
+                                  setEditingExpense(expense);
+                                  setExpenseOpen(true);
+                                }}
+                                onDelete={() => setPendingDelete(expense)}
+                              />
+                            )}
                           </td>
                         </tr>
                       );
@@ -221,17 +278,19 @@ export function ProjectDetailView({ id }: { id: string }) {
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold">הכנסות (תקבולים)</h2>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setEditingReceipt(null);
-                setReceiptOpen(true);
-              }}
-            >
-              <Plus />
-              תקבול
-            </Button>
+            {viewingQuote ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setEditingReceipt(null);
+                  setReceiptOpen(true);
+                }}
+              >
+                <Plus />
+                תקבול
+              </Button>
+            )}
           </div>
           {receipts.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
@@ -259,13 +318,15 @@ export function ProjectDetailView({ id }: { id: string }) {
                         {receipt.note ? ` · ${receipt.note}` : ""}
                       </p>
                     </div>
-                    <RowActions
-                      onEdit={() => {
-                        setEditingReceipt(receipt);
-                        setReceiptOpen(true);
-                      }}
-                      onDelete={() => setPendingReceipt(receipt)}
-                    />
+                    {viewingQuote ? null : (
+                      <RowActions
+                        onEdit={() => {
+                          setEditingReceipt(receipt);
+                          setReceiptOpen(true);
+                        }}
+                        onDelete={() => setPendingReceipt(receipt)}
+                      />
+                    )}
                   </li>
                 );
               })}
@@ -278,7 +339,7 @@ export function ProjectDetailView({ id }: { id: string }) {
           <WorkDaysList entries={labor} projects={state.projects} />
         </section>
 
-        <Lessons projectId={project.id} notes={project.notes} />
+        <Lessons projectId={project.id} notes={viewingQuote && snapshot ? snapshot.notes : project.notes} readOnly={viewingQuote} />
       </PageBody>
 
       <ProjectDialog open={editOpen} onClose={() => setEditOpen(false)} onSave={saveProject} project={project} />
@@ -326,12 +387,14 @@ export function ProjectDetailView({ id }: { id: string }) {
           router.push("/");
         }}
       />
-      <div className="px-4 pb-4 md:mx-auto md:max-w-5xl md:px-6">
-        <Button variant="ghost" className="text-destructive" onClick={() => setDeleteOpen(true)}>
-          <Trash2 />
-          מחיקת פרויקט
-        </Button>
-      </div>
+      {viewingQuote ? null : (
+        <div className="px-4 pb-4 md:mx-auto md:max-w-5xl md:px-6">
+          <Button variant="ghost" className="text-destructive" onClick={() => setDeleteOpen(true)}>
+            <Trash2 />
+            מחיקת פרויקט
+          </Button>
+        </div>
+      )}
     </>
   );
 }
@@ -365,10 +428,12 @@ function ExpenseCard({
   expense,
   onEdit,
   onDelete,
+  readOnly = false,
 }: {
   expense: Expense;
   onEdit: () => void;
   onDelete: () => void;
+  readOnly?: boolean;
 }) {
   const money = expenseMoney(expense);
   return (
@@ -385,13 +450,13 @@ function ExpenseCard({
           </p>
           <p className="mt-1 text-sm font-semibold tabular-nums">{formatCurrency(money.gross)}</p>
         </div>
-        <RowActions onEdit={onEdit} onDelete={onDelete} />
+        {readOnly ? null : <RowActions onEdit={onEdit} onDelete={onDelete} />}
       </div>
     </div>
   );
 }
 
-function Lessons({ projectId, notes }: { projectId: string; notes: string }) {
+function Lessons({ projectId, notes, readOnly = false }: { projectId: string; notes: string; readOnly?: boolean }) {
   const { state, saveProject } = useStore();
   const [text, setText] = useState(notes);
   const [savedTick, setSavedTick] = useState(notes);
@@ -400,12 +465,16 @@ function Lessons({ projectId, notes }: { projectId: string; notes: string }) {
     <section className="space-y-2">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold">מסקנות ולקחים</h2>
-        <span className="text-[11px] text-muted-foreground">{text === savedTick ? "נשמר" : "לא נשמר"}</span>
+        <span className="text-[11px] text-muted-foreground">
+          {readOnly ? "תצוגה בלבד" : text === savedTick ? "נשמר" : "לא נשמר"}
+        </span>
       </div>
       <Textarea
-        value={text}
+        value={readOnly ? notes : text}
+        readOnly={readOnly}
         onChange={(event) => setText(event.target.value)}
         onBlur={() => {
+          if (readOnly) return;
           const project = state.projects.find((item) => item.id === projectId);
           if (!project) return;
           saveProject({ ...project, notes: text });
@@ -434,12 +503,14 @@ function ReceiptDialog({
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayISO);
   const [note, setNote] = useState("");
+  const [includesVat, setIncludesVat] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const parsed = parseAmount(amount);
 
   useEffect(() => {
     if (!open) return;
-    setAmount(receipt ? String(grossOf(receipt.amount, receipt.includesVat)) : "");
+    setAmount(receipt ? String(receipt.amount) : "");
+    setIncludesVat(receipt?.includesVat ?? false);
     setDate(receipt?.date ?? todayISO());
     setNote(receipt?.note ?? "");
     setError(null);
@@ -463,7 +534,7 @@ function ReceiptDialog({
             id: receipt?.id ?? uid(),
             projectId,
             amount: parsed,
-            includesVat: true,
+            includesVat,
             date,
             note: note.trim(),
           });
@@ -472,6 +543,12 @@ function ReceiptDialog({
       >
         <Field label="סכום">
           <Input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0" />
+          <VatCheck checked={includesVat} onChange={setIncludesVat} />
+          {Number.isFinite(parsed) && parsed > 0 ? (
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              סכום לחישוב {formatCurrency(grossOf(parsed, includesVat))}
+            </p>
+          ) : null}
         </Field>
         <Field label="תאריך">
           <HebrewDateField value={date} onChange={setDate} />

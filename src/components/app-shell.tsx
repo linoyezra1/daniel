@@ -105,6 +105,6 @@ export function PageHeader({
   );
 }
 
-export function PageBody({ children }: { children: React.ReactNode }) {
-  return <div className="space-y-4 p-4 md:mx-auto md:max-w-5xl md:px-6 md:py-6">{children}</div>;
+export function PageBody({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div className={cn("space-y-4 p-4 md:mx-auto md:max-w-5xl md:px-6 md:py-6", className)}>{children}</div>;
 }

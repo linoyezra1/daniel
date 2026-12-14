@@ -13,7 +13,7 @@ import { Field } from "@/components/field";
 import { HebrewDateField } from "@/components/hebrew-date-field";
 import { useStore } from "@/lib/store";
 import type { CalendarEvent, Expense, Project } from "@/lib/types";
-import { daysLabel, formatDate, formatQty, peopleLabel, todayISO, uid } from "@/lib/utils";
+import { daysLabel, formatDate, formatQty, parseAmount, peopleLabel, todayISO, uid } from "@/lib/utils";
 
 const WEEKDAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
 
@@ -52,6 +52,27 @@ function WazeIcon({ className }: { className?: string }) {
   );
 }
 
+function HoursField({ entry, onCommit }: { entry: Expense; onCommit: (raw: string) => void }) {
+  const shown = entry.payType === "hourly" ? String(entry.quantity) : entry.hours ? String(entry.hours) : "";
+  const [value, setValue] = useState(shown);
+
+  useEffect(() => {
+    setValue(shown);
+  }, [shown]);
+
+  return (
+    <Input
+      inputMode="decimal"
+      value={value}
+      placeholder="שעות"
+      aria-label={`שעות עבודה של ${entry.name}`}
+      className="h-7 w-16 shrink-0 px-2 text-xs"
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={() => onCommit(value)}
+    />
+  );
+}
+
 function WazeLink({ address }: { address: string }) {
   return (
     <a
@@ -77,7 +98,21 @@ function assignmentLabel(entry: Expense) {
   if (entry.payType === "hourly") {
     return entry.quantity === 1 ? "שעה" : `${quantity} שעות`;
   }
-  return entry.quantity === 1 ? "יום" : `${quantity} ימים`;
+  const day = entry.quantity === 1 ? "יום" : `${quantity} ימים`;
+  return entry.hours ? `${day} · ${formatQty(entry.hours)} שע׳` : day;
+}
+
+function commitHours(entry: Expense, raw: string): Expense {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    if (entry.payType === "hourly") {
+      return { ...entry, payType: "daily", quantity: 1, hours: undefined };
+    }
+    return { ...entry, hours: undefined };
+  }
+  const hours = parseAmount(trimmed);
+  if (!Number.isFinite(hours) || hours <= 0) return entry;
+  return { ...entry, payType: "hourly", quantity: hours, hours };
 }
 
 function calendarDays(entries: Expense[], events: CalendarEvent[], projects: Project[]) {
@@ -118,7 +153,7 @@ function calendarDays(entries: Expense[], events: CalendarEvent[], projects: Pro
 }
 
 export function CalendarView() {
-  const { ready, state, saveCalendarEvent, removeCalendarEvent } = useStore();
+  const { ready, state, saveCalendarEvent, removeCalendarEvent, saveExpense } = useStore();
   const today = todayISO();
   const [cursor, setCursor] = useState(() => {
     const [year, month] = today.split("-").map(Number);
@@ -131,8 +166,14 @@ export function CalendarView() {
   const events = state.calendarEvents ?? [];
   const days = useMemo(() => {
     const prefix = `${cursor.year}-${String(cursor.month + 1).padStart(2, "0")}`;
+    const quoteIds = new Set(
+      state.projects.filter((project) => project.status === "quote").map((project) => project.id),
+    );
     const labor = state.expenses.filter(
-      (expense) => expense.kind === "labor" && expense.date.startsWith(prefix),
+      (expense) =>
+        expense.kind === "labor" &&
+        expense.date.startsWith(prefix) &&
+        !(expense.projectId && quoteIds.has(expense.projectId)),
     );
     const monthEvents = events.filter((event) => event.date.startsWith(prefix));
     return calendarDays(labor, monthEvents, state.projects);
@@ -297,6 +338,19 @@ export function CalendarView() {
                                 <span className="min-w-0 truncate font-medium">{entry.name}</span>
                               )}
                               <span className="shrink-0 text-muted-foreground">{assignmentLabel(entry)}</span>
+                              <HoursField
+                                entry={entry}
+                                onCommit={(raw) => {
+                                  const next = commitHours(entry, raw);
+                                  if (
+                                    next.quantity !== entry.quantity ||
+                                    next.payType !== entry.payType ||
+                                    next.hours !== entry.hours
+                                  ) {
+                                    saveExpense(next);
+                                  }
+                                }}
+                              />
                             </li>
                           ))}
                         </ul>

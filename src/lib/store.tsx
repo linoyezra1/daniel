@@ -3,7 +3,9 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { normalizeName } from "./utils";
 import { normalizeState, seedState, STORAGE_KEY } from "./seed";
+import { normalizeWorkDays, overheadSummary, profitPercent, projectFigures } from "./calc";
 import type { AppState, CalendarEvent, Employee, Expense, FixedExpense, Material, Project, Receipt } from "./types";
+import { addMoney } from "./money";
 
 interface StoreValue {
   ready: boolean;
@@ -20,6 +22,7 @@ interface StoreValue {
   removeFixed: (id: string) => void;
   saveCalendarEvent: (event: CalendarEvent) => void;
   removeCalendarEvent: (id: string) => void;
+  setWorkDays: (days: number) => void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -32,6 +35,7 @@ const EMPTY: AppState = {
   employees: [],
   fixedExpenses: [],
   calendarEvents: [],
+  workDays: 22,
 };
 
 function upsert<T extends { id: string }>(list: T[], item: T, prepend: boolean) {
@@ -67,7 +71,37 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const api = useMemo<Omit<StoreValue, "ready" | "state">>(() => {
     return {
       saveProject(project) {
-        setState((prev) => ({ ...prev, projects: upsert(prev.projects, project, true) }));
+        setState((prev) => {
+          const previous = prev.projects.find((item) => item.id === project.id);
+          let next = project;
+          if (previous?.quoteSnapshot && !next.quoteSnapshot) {
+            next = { ...next, quoteSnapshot: previous.quoteSnapshot };
+          }
+          if (previous && previous.status === "quote" && project.status !== "quote" && !previous.quoteSnapshot) {
+            const overhead = overheadSummary(prev.fixedExpenses, prev.workDays);
+            const figures = projectFigures(previous, prev.expenses, prev.receipts, overhead.daily);
+            const spent = addMoney(figures.direct, figures.allocated).gross;
+            next = {
+              ...next,
+              quoteSnapshot: {
+                capturedAt: new Date().toISOString(),
+                closingAmount: previous.closingAmount,
+                closingIncludesVat: previous.closingIncludesVat,
+                notes: previous.notes,
+                expenses: prev.expenses
+                  .filter((expense) => expense.projectId === project.id)
+                  .map((expense) => ({ ...expense })),
+                receipts: prev.receipts
+                  .filter((receipt) => receipt.projectId === project.id)
+                  .map((receipt) => ({ ...receipt })),
+                workDays: overhead.workDays,
+                daily: overhead.daily,
+                profitPercent: profitPercent(figures.closing.gross, spent),
+              },
+            };
+          }
+          return { ...prev, projects: upsert(prev.projects, next, true) };
+        });
       },
       removeProject(id) {
         setState((prev) => ({
@@ -153,6 +187,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           calendarEvents: (prev.calendarEvents ?? []).filter((event) => event.id !== id),
         }));
+      },
+      setWorkDays(days) {
+        setState((prev) => ({ ...prev, workDays: normalizeWorkDays(days) }));
       },
     };
   }, []);

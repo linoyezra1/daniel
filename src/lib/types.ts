@@ -1,5 +1,5 @@
 export type ProjectStatus = "active" | "quote" | "done";
-export type ExpenseKind = "material" | "labor" | "equipment" | "other";
+export type ExpenseKind = "material" | "labor" | "fuel" | "equipment" | "other";
 export type PayType = "hourly" | "daily";
 export type FixedCategory = "fixed" | "vehicle";
 export type FixedFrequency = "monthly" | "yearly" | "once";
@@ -12,6 +12,19 @@ export interface Project {
   closingAmount: number;
   closingIncludesVat: boolean;
   notes: string;
+  quoteSnapshot?: QuoteSnapshot | null;
+}
+
+export interface QuoteSnapshot {
+  capturedAt: string;
+  closingAmount: number;
+  closingIncludesVat: boolean;
+  notes: string;
+  expenses: Expense[];
+  receipts: Receipt[];
+  workDays: number;
+  daily: { net: number; vat: number; gross: number };
+  profitPercent: number | null;
 }
 
 export interface Expense {
@@ -25,6 +38,7 @@ export interface Expense {
   date: string;
   employeeId?: string;
   payType?: PayType;
+  hours?: number;
 }
 
 export interface Receipt {
@@ -79,6 +93,7 @@ export interface AppState {
   employees: Employee[];
   fixedExpenses: FixedExpense[];
   calendarEvents: CalendarEvent[];
+  workDays: number;
 }
 
 export const STATUS_LABEL: Record<ProjectStatus, string> = {
@@ -90,6 +105,7 @@ export const STATUS_LABEL: Record<ProjectStatus, string> = {
 export const KIND_LABEL: Record<ExpenseKind, string> = {
   material: "חומרי גלם",
   labor: "עובדים",
+  fuel: "דלק",
   equipment: "ציוד והובלות",
   other: "אחר",
 };
