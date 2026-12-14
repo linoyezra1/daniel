@@ -11,15 +11,23 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Field } from "@/components/field";
-import { HebrewDateField } from "@/components/hebrew-date-field";
 import { VatCheck } from "@/components/vat-check";
-import { overheadSummary, portfolio, profitPercent, projectTouchesRange } from "@/lib/calc";
+import { overheadSummary, portfolio, profitPercent } from "@/lib/calc";
 import { addMoney, grossOf, sumMoney } from "@/lib/money";
 import { useStore } from "@/lib/store";
-import { type Project, type ProjectStatus } from "@/lib/types";
+import { type Expense, type Project, type ProjectStatus, type Receipt } from "@/lib/types";
 import { cn, formatCurrency, formatPercent, parseAmount, uid } from "@/lib/utils";
 
 const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
+
+function projectInMonth(projectId: string, expenses: Expense[], receipts: Receipt[], month: string) {
+  if (!month) return true;
+  const dates = [
+    ...expenses.filter((expense) => expense.projectId === projectId).map((expense) => expense.date),
+    ...receipts.filter((receipt) => receipt.projectId === projectId).map((receipt) => receipt.date),
+  ];
+  return dates.some((date) => date.slice(5, 7) === month);
+}
 
 const FILTERS: Array<{ id: "all" | ProjectStatus; label: string }> = [
   { id: "all", label: "הכל" },
@@ -33,9 +41,6 @@ export function ProjectsView() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
   const [open, setOpen] = useState(false);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [yearPick, setYearPick] = useState("");
   const [monthPick, setMonthPick] = useState("");
 
   const overhead = useMemo(
@@ -43,20 +48,20 @@ export function ProjectsView() {
     [state.fixedExpenses, state.workDays],
   );
   const board = useMemo(
-    () => portfolio(state.projects, state.expenses, state.receipts, overhead.daily),
-    [overhead.daily, state.expenses, state.projects, state.receipts],
+    () => portfolio(state.projects, state.expenses, state.receipts, overhead.daily, state.dayCharges ?? []),
+    [overhead.daily, state.dayCharges, state.expenses, state.projects, state.receipts],
   );
 
   const visible = board.rows.filter(({ project }) => {
     if (filter !== "all" && project.status !== filter) return false;
-    if (!projectTouchesRange(project.id, state.expenses, state.receipts, from, to)) return false;
+    if (!projectInMonth(project.id, state.expenses, state.receipts, monthPick)) return false;
     const hay = `${project.name} ${project.client}`.toLowerCase();
     return hay.includes(query.trim().toLowerCase());
   });
   const summaryRows = board.rows.filter(
     (row) =>
       row.project.status !== "quote" &&
-      projectTouchesRange(row.project.id, state.expenses, state.receipts, from, to),
+      projectInMonth(row.project.id, state.expenses, state.receipts, monthPick),
   );
   const summary = {
     closing: sumMoney(summaryRows.map((row) => row.closing)),
@@ -64,16 +69,6 @@ export function ProjectsView() {
     allocated: sumMoney(summaryRows.map((row) => row.allocated)),
     profit: sumMoney(summaryRows.map((row) => row.profit)),
   };
-
-  function applyMonth(year: string, month: string) {
-    setYearPick(year);
-    setMonthPick(month);
-    if (!year || !month) return;
-    const monthIndex = Number(month) - 1;
-    const last = new Date(Number(year), monthIndex + 1, 0).getDate();
-    setFrom(`${year}-${month}-01`);
-    setTo(`${year}-${month}-${String(last).padStart(2, "0")}`);
-  }
 
   if (!ready) {
     return (
@@ -121,63 +116,33 @@ export function ProjectsView() {
           />
         </div>
 
-        <div className="grid gap-2 rounded-xl bg-card p-3 ring-1 ring-foreground/10 sm:grid-cols-2">
-          <Field label="מתאריך">
-            <HebrewDateField
-              value={from}
-              emptyLabel="כל התאריכים"
-              onChange={(value) => {
-                setFrom(value);
-                setYearPick("");
-                setMonthPick("");
-              }}
-            />
-          </Field>
-          <Field label="עד תאריך">
-            <HebrewDateField
-              value={to}
-              emptyLabel="כל התאריכים"
-              onChange={(value) => {
-                setTo(value);
-                setYearPick("");
-                setMonthPick("");
-              }}
-            />
-          </Field>
-          <Field label="שנה">
-            <NativeSelect value={yearPick} onChange={(event) => applyMonth(event.target.value, monthPick)}>
-              <option value="">כל השנים</option>
-              {[2024, 2025, 2026, 2027, 2028].map((year) => (
-                <option key={year} value={year}>
-                  {year}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-          <Field label="חודש">
-            <NativeSelect value={monthPick} onChange={(event) => applyMonth(yearPick, event.target.value)}>
-              <option value="">כל החודשים</option>
-              {MONTHS.map((name, index) => (
-                <option key={name} value={String(index + 1).padStart(2, "0")}>
-                  {name}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-          {from || to ? (
-            <button
-              type="button"
-              className="text-xs font-medium text-primary sm:col-span-2"
-              onClick={() => {
-                setFrom("");
-                setTo("");
-                setYearPick("");
-                setMonthPick("");
-              }}
-            >
-              ניקוי סינון תאריכים
-            </button>
-          ) : null}
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => setMonthPick("")}
+            className={cn(
+              "rounded-full px-3 py-1 text-xs font-medium",
+              monthPick === "" ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground",
+            )}
+          >
+            כל החודשים
+          </button>
+          {MONTHS.map((name, index) => {
+            const value = String(index + 1).padStart(2, "0");
+            return (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setMonthPick(value)}
+                className={cn(
+                  "rounded-full px-3 py-1 text-xs font-medium",
+                  monthPick === value ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground",
+                )}
+              >
+                {name}
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex flex-wrap gap-1.5">

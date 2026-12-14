@@ -13,7 +13,8 @@ import { Field } from "@/components/field";
 import { HebrewDateField } from "@/components/hebrew-date-field";
 import { useStore } from "@/lib/store";
 import type { CalendarEvent, Expense, Project } from "@/lib/types";
-import { daysLabel, formatDate, formatQty, parseAmount, peopleLabel, todayISO, uid } from "@/lib/utils";
+import { HoursClock } from "@/components/hours-clock";
+import { clockToHours, daysLabel, formatDate, formatQty, hoursToClock, peopleLabel, todayISO, uid } from "@/lib/utils";
 
 const WEEKDAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
 
@@ -53,22 +54,16 @@ function WazeIcon({ className }: { className?: string }) {
 }
 
 function HoursField({ entry, onCommit }: { entry: Expense; onCommit: (raw: string) => void }) {
-  const shown = entry.payType === "hourly" ? String(entry.quantity) : entry.hours ? String(entry.hours) : "";
-  const [value, setValue] = useState(shown);
-
-  useEffect(() => {
-    setValue(shown);
-  }, [shown]);
-
+  const shown = entry.hours
+    ? hoursToClock(entry.hours)
+    : entry.payType === "hourly"
+      ? hoursToClock(entry.quantity)
+      : "";
   return (
-    <Input
-      inputMode="decimal"
-      value={value}
-      placeholder="שעות"
-      aria-label={`שעות עבודה של ${entry.name}`}
-      className="h-7 w-16 shrink-0 px-2 text-xs"
-      onChange={(event) => setValue(event.target.value)}
-      onBlur={() => onCommit(value)}
+    <HoursClock
+      value={shown}
+      onChange={onCommit}
+      className="h-7 w-28 shrink-0 pr-8 text-xs"
     />
   );
 }
@@ -103,16 +98,12 @@ function assignmentLabel(entry: Expense) {
 }
 
 function commitHours(entry: Expense, raw: string): Expense {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    if (entry.payType === "hourly") {
-      return { ...entry, payType: "daily", quantity: 1, hours: undefined };
-    }
-    return { ...entry, hours: undefined };
+  const hours = clockToHours(raw);
+  if (!Number.isFinite(hours)) return { ...entry, hours: undefined };
+  if (entry.payType === "hourly" && !entry.hours) {
+    return { ...entry, hours, quantity: 1 };
   }
-  const hours = parseAmount(trimmed);
-  if (!Number.isFinite(hours) || hours <= 0) return entry;
-  return { ...entry, payType: "hourly", quantity: hours, hours };
+  return { ...entry, hours };
 }
 
 function calendarDays(entries: Expense[], events: CalendarEvent[], projects: Project[]) {

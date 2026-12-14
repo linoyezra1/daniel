@@ -45,6 +45,22 @@ export function formatQty(n: number) {
   return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
 }
 
+export function hoursToClock(hours?: number | null) {
+  if (hours == null || !Number.isFinite(hours) || hours <= 0) return "";
+  const total = Math.round(hours * 60);
+  const hour = Math.min(23, Math.floor(total / 60));
+  const minute = total % 60;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+export function clockToHours(value: string) {
+  if (!value || value === "00:00") return NaN;
+  const [hour, minute] = value.split(":").map(Number);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return NaN;
+  const hours = hour + minute / 60;
+  return hours > 0 ? hours : NaN;
+}
+
 export function parseAmount(raw: string): number {
   const n = Number(raw.trim().replace(",", "."));
   return Number.isFinite(n) ? n : NaN;

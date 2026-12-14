@@ -7,11 +7,12 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Field } from "@/components/field";
 import { HebrewDateField } from "@/components/hebrew-date-field";
+import { HoursClock } from "@/components/hours-clock";
 import { includesVatFromCheck, VatCheck } from "@/components/vat-check";
 import { useStore } from "@/lib/store";
 import { grossOf } from "@/lib/money";
 import { KIND_LABEL, PAY_LABEL, type Expense, type ExpenseKind, type PayType } from "@/lib/types";
-import { formatCurrency, normalizeName, parseAmount, todayISO, uid } from "@/lib/utils";
+import { clockToHours, formatCurrency, hoursToClock, normalizeName, parseAmount, todayISO, uid } from "@/lib/utils";
 
 const KINDS: ExpenseKind[] = ["material", "labor", "fuel", "equipment", "other"];
 
@@ -91,14 +92,7 @@ export function ExpenseDialog({
         newEmployee: false,
         newRole: "",
         payType: expense.payType ?? "daily",
-        hours:
-          expense.kind === "labor"
-            ? expense.payType === "hourly"
-              ? String(expense.quantity)
-              : expense.hours
-                ? String(expense.hours)
-                : ""
-            : "",
+        hours: expense.kind === "labor" ? hoursToClock(expense.hours) : "",
         vatChecked: expense.kind === "labor" ? !expense.includesVat : expense.includesVat,
       });
       return;
@@ -151,8 +145,7 @@ export function ExpenseDialog({
     event.preventDefault();
     const qty = parseAmount(form.quantity);
     const price = parseAmount(form.unitPrice);
-    const rawHours = form.hours.trim();
-    const parsedHours = parseAmount(rawHours);
+    const parsedHours = clockToHours(form.hours);
     if (!form.date) {
       setError("בחרו תאריך");
       return;
@@ -161,15 +154,7 @@ export function ExpenseDialog({
       setError("הזינו מחיר");
       return;
     }
-    if (form.kind === "labor" && rawHours && (!Number.isFinite(parsedHours) || parsedHours <= 0)) {
-      setError("הזינו מספר שעות תקין, או השאירו את השדה ריק ליום עבודה");
-      return;
-    }
-    if (form.kind !== "labor" && (!Number.isFinite(qty) || qty <= 0)) {
-      setError("הכמות צריכה להיות גדולה מאפס");
-      return;
-    }
-    if (form.kind === "labor" && !rawHours && form.payType === "daily" && (!Number.isFinite(qty) || qty <= 0)) {
+    if ((form.kind !== "labor" || form.payType === "daily" || form.payType === "hourly") && (!Number.isFinite(qty) || qty <= 0)) {
       setError("הכמות צריכה להיות גדולה מאפס");
       return;
     }
@@ -207,6 +192,8 @@ export function ExpenseDialog({
         name = employee.name;
         linkedEmployee = employee.id;
       }
+    } else if (form.kind === "fuel") {
+      name = "דלק";
     } else if (!name) {
       setError(form.kind === "material" ? "הזינו שם חומר" : "הזינו תיאור");
       return;
@@ -216,17 +203,9 @@ export function ExpenseDialog({
     let payType = form.payType;
     let hours: number | undefined;
     if (form.kind === "labor") {
-      if (rawHours && parsedHours > 0) {
-        hours = parsedHours;
-        payType = "hourly";
-        quantity = parsedHours;
-      } else if (form.payType === "hourly") {
-        payType = "daily";
-        quantity = 1;
-      } else {
-        payType = "daily";
-        quantity = qty;
-      }
+      payType = form.payType;
+      quantity = qty;
+      hours = Number.isFinite(parsedHours) ? parsedHours : undefined;
     }
 
     saveExpense({
@@ -245,12 +224,12 @@ export function ExpenseDialog({
     onClose();
   }
 
-  const hoursFilled = form.kind === "labor" && form.hours.trim() !== "";
-  const chargeByHour = form.kind === "labor" && (hoursFilled || form.payType === "hourly");
-  const qtyLabel = form.kind === "labor" ? "מספר ימים" : "כמות";
-  const priceLabel = form.kind === "labor" ? (chargeByHour ? "תעריף לשעה" : "תעריף ליום") : "מחיר ליחידה";
+  const clockHours = clockToHours(form.hours);
+  const hourly = form.kind === "labor" && form.payType === "hourly";
+  const qtyLabel = form.kind === "labor" && !hourly ? "מספר ימים" : "כמות";
+  const priceLabel = form.kind === "labor" ? (hourly ? "תעריף לשעה" : "תעריף ליום") : "מחיר ליחידה";
   const lineIncludesVat = includesVatFromCheck(form.vatChecked, form.kind === "labor");
-  const lineQty = hoursFilled && Number.isFinite(parseAmount(form.hours)) ? parseAmount(form.hours) : quantity;
+  const lineQty = hourly && Number.isFinite(clockHours) ? quantity * clockHours : quantity;
   const lineTotal =
     Number.isFinite(lineQty) && Number.isFinite(unitPrice) && lineQty > 0 && unitPrice > 0
       ? grossOf(lineQty * unitPrice, lineIncludesVat)
@@ -374,17 +353,15 @@ export function ExpenseDialog({
               </div>
             </Field>
           </>
-        ) : (
+        ) : form.kind === "fuel" ? null : (
           <Field label={form.kind === "material" ? "שם החומר" : "שם / תיאור"}>
             <div className="relative">
               <Input
                 value={form.name}
                 autoComplete="off"
-                    placeholder={
+                placeholder={
                   form.kind === "material"
                     ? "ברזל, פאנלים, ברגים, פלטות"
-                    : form.kind === "fuel"
-                      ? "סולר, בנזין, תדלוק"
                     : form.kind === "equipment"
                       ? "מנוף, במה, הובלה"
                       : "תיאור ההוצאה"
@@ -435,16 +412,14 @@ export function ExpenseDialog({
           </Field>
         )}
 
-        <div className={form.kind === "labor" && chargeByHour ? "" : "grid grid-cols-2 gap-2"}>
-          {form.kind === "labor" && chargeByHour ? null : (
-            <Field label={qtyLabel}>
-              <Input
-                inputMode="decimal"
-                value={form.quantity}
-                onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))}
-              />
-            </Field>
-          )}
+        <div className="grid grid-cols-2 gap-2">
+          <Field label={qtyLabel}>
+            <Input
+              inputMode="decimal"
+              value={form.quantity}
+              onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))}
+            />
+          </Field>
           <Field label={priceLabel}>
             <Input
               inputMode="decimal"
@@ -464,15 +439,15 @@ export function ExpenseDialog({
         </div>
 
         {form.kind === "labor" ? (
-          <Field label="שעות עבודה">
-            <Input
-              inputMode="decimal"
+          <Field label={hourly ? "שעות עבודה (לא חובה)" : "שעות עבודה"}>
+            <HoursClock
               value={form.hours}
-              onChange={(event) => setForm((current) => ({ ...current, hours: event.target.value }))}
-              placeholder="לא חובה"
+              onChange={(hours) => setForm((current) => ({ ...current, hours }))}
             />
             <p className="text-[11px] text-muted-foreground">
-              אפשר להשאיר ריק ליום עבודה רגיל. אם ממלאים שעות, החישוב הוא שעות × תעריף.
+              {hourly
+                ? "נפתח שעון. בלי שעות הסכום הוא כמות × תעריף. עם שעות: כמות × שעות × תעריף."
+                : "לא חובה ביום עבודה רגיל. נפתח שעון, לא הקלדה חופשית."}
             </p>
           </Field>
         ) : null}

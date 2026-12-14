@@ -1,10 +1,17 @@
-import type { Expense, FixedExpense, Project, Receipt } from "./types";
+import type { DayCharge, Expense, FixedExpense, Project, Receipt } from "./types";
 import { moneyParts, roundMoney, scaleMoney, sumMoney, type Money } from "./money";
 
 export const DEFAULT_WORK_DAYS = 22;
 
+export function billedUnits(expense: Expense) {
+  if (expense.kind === "labor" && expense.payType === "hourly" && expense.hours && expense.hours > 0) {
+    return expense.quantity * expense.hours;
+  }
+  return expense.quantity;
+}
+
 export function expenseMoney(expense: Expense): Money {
-  return moneyParts(expense.quantity * expense.unitPrice, expense.includesVat);
+  return moneyParts(billedUnits(expense) * expense.unitPrice, expense.includesVat);
 }
 
 export function annualize(item: FixedExpense): Money {
@@ -66,16 +73,56 @@ export function projectWorkDates(expenses: Expense[], projectId: string) {
   return [...new Set(dates)].sort();
 }
 
+/** One fixed work-day cost per calendar date, even if several projects had labor. */
+export function overheadPlan(projects: Project[], expenses: Expense[], charges: DayCharge[] = []) {
+  const byDate = new Map<string, string[]>();
+  for (const expense of expenses) {
+    if (expense.kind !== "labor" || !expense.projectId || !expense.date) continue;
+    if (!projects.some((project) => project.id === expense.projectId)) continue;
+    const list = byDate.get(expense.date) ?? [];
+    if (!list.includes(expense.projectId)) list.push(expense.projectId);
+    byDate.set(expense.date, list);
+  }
+  const chosen = new Map(charges.map((charge) => [charge.date, charge.projectId]));
+  const owner = new Map<string, string>();
+  for (const [date, ids] of byDate) {
+    const preferred = chosen.get(date);
+    if (preferred && ids.includes(preferred)) {
+      owner.set(date, preferred);
+      continue;
+    }
+    const ranked = [...ids].sort((a, b) => {
+      const left = projects.find((project) => project.id === a);
+      const right = projects.find((project) => project.id === b);
+      if (left?.status === "quote" && right?.status !== "quote") return 1;
+      if (right?.status === "quote" && left?.status !== "quote") return -1;
+      return (left?.name ?? "").localeCompare(right?.name ?? "", "he");
+    });
+    owner.set(date, ranked[0]);
+  }
+  return owner;
+}
+
 export function projectFigures(
   project: Project,
   expenses: Expense[],
   receipts: Receipt[],
   dailyOverhead: Money,
+  plan: Map<string, string> | null = null,
 ) {
   const directRows = expenses.filter((expense) => expense.projectId === project.id);
   const direct = sumMoney(directRows.map(expenseMoney));
   const workDates = projectWorkDates(expenses, project.id);
-  const allocated = scaleMoney(dailyOverhead, workDates.length);
+  const chargedDates = plan ? workDates.filter((date) => plan.get(date) === project.id) : workDates;
+  const skipped = plan
+    ? workDates
+        .filter((date) => {
+          const other = plan.get(date);
+          return Boolean(other && other !== project.id);
+        })
+        .map((date) => ({ date, projectId: plan.get(date) as string }))
+    : [];
+  const allocated = scaleMoney(dailyOverhead, chargedDates.length);
   const closing = moneyParts(project.closingAmount, project.closingIncludesVat);
   const income = sumMoney(
     receipts
@@ -91,6 +138,8 @@ export function projectFigures(
     direct,
     directCount: directRows.length,
     workDates,
+    chargedDates,
+    skipped,
     allocated,
     closing,
     income,
@@ -105,10 +154,12 @@ export function portfolio(
   expenses: Expense[],
   receipts: Receipt[],
   dailyOverhead: Money,
+  dayCharges: DayCharge[] = [],
 ) {
+  const plan = overheadPlan(projects, expenses, dayCharges);
   const rows = projects.map((project) => ({
     project,
-    ...projectFigures(project, expenses, receipts, dailyOverhead),
+    ...projectFigures(project, expenses, receipts, dailyOverhead, plan),
   }));
   const counted = rows.filter((row) => row.project.status !== "quote");
   return {
@@ -157,9 +208,10 @@ export function employeeWork(employeeId: string, expenses: Expense[], projects: 
   const groups = keys.map((key) => {
     const projectId = key || null;
     const subset = rows.filter((row) => (row.projectId ?? null) === projectId);
-    const hours = subset
-      .filter((row) => row.payType === "hourly")
-      .reduce((sum, row) => sum + row.quantity, 0);
+    const hours = subset.reduce((sum, row) => {
+      if (row.payType === "hourly") return sum + (row.hours && row.hours > 0 ? row.quantity * row.hours : row.quantity);
+      return sum + (row.hours ?? 0);
+    }, 0);
     const days = subset
       .filter((row) => row.payType !== "hourly")
       .reduce((sum, row) => sum + row.quantity, 0);

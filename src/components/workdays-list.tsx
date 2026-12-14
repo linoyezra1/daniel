@@ -42,9 +42,11 @@ export function WorkDaysList({
                   ? projects.find((project) => project.id === entry.projectId)?.name
                   : "מסגרייה";
                 const amountLabel =
-                  entry.payType === "hourly"
-                    ? `${formatQty(entry.quantity)} שעות`
-                    : `${formatQty(entry.quantity)} ${entry.quantity === 1 ? "יום" : "ימים"}`;
+                  entry.payType === "hourly" && entry.hours && entry.hours > 0
+                    ? `${formatQty(entry.quantity)} × ${formatQty(entry.hours)} שעות`
+                    : entry.payType === "hourly"
+                      ? `${formatQty(entry.quantity)} שעות`
+                      : `${formatQty(entry.quantity)} ${entry.quantity === 1 ? "יום" : "ימים"}`;
                 return (
                   <li key={entry.id} className="flex items-baseline justify-between gap-2 text-xs">
                     <span className="min-w-0 truncate">

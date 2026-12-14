@@ -85,6 +85,11 @@ export interface CalendarEvent {
   note: string;
 }
 
+export interface DayCharge {
+  date: string;
+  projectId: string;
+}
+
 export interface AppState {
   projects: Project[];
   expenses: Expense[];
@@ -94,6 +99,7 @@ export interface AppState {
   fixedExpenses: FixedExpense[];
   calendarEvents: CalendarEvent[];
   workDays: number;
+  dayCharges: DayCharge[];
 }
 
 export const STATUS_LABEL: Record<ProjectStatus, string> = {

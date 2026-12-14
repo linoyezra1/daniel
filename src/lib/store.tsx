@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { normalizeName } from "./utils";
 import { normalizeState, seedState, STORAGE_KEY } from "./seed";
 import { normalizeWorkDays, overheadSummary, profitPercent, projectFigures } from "./calc";
-import type { AppState, CalendarEvent, Employee, Expense, FixedExpense, Material, Project, Receipt } from "./types";
+import type { AppState, CalendarEvent, DayCharge, Employee, Expense, FixedExpense, Material, Project, Receipt } from "./types";
 import { addMoney } from "./money";
 
 interface StoreValue {
@@ -23,6 +23,7 @@ interface StoreValue {
   saveCalendarEvent: (event: CalendarEvent) => void;
   removeCalendarEvent: (id: string) => void;
   setWorkDays: (days: number) => void;
+  setDayCharge: (charge: DayCharge) => void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -36,6 +37,7 @@ const EMPTY: AppState = {
   fixedExpenses: [],
   calendarEvents: [],
   workDays: 22,
+  dayCharges: [],
 };
 
 function upsert<T extends { id: string }>(list: T[], item: T, prepend: boolean) {
@@ -190,6 +192,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
       setWorkDays(days) {
         setState((prev) => ({ ...prev, workDays: normalizeWorkDays(days) }));
+      },
+      setDayCharge(charge) {
+        setState((prev) => {
+          const rest = (prev.dayCharges ?? []).filter((item) => item.date !== charge.date);
+          return { ...prev, dayCharges: [...rest, charge] };
+        });
       },
     };
   }, []);

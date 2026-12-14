@@ -19,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/field";
 import { HebrewDateField } from "@/components/hebrew-date-field";
 import { VatCheck } from "@/components/vat-check";
-import { expenseMoney, overheadSummary, profitPercent, projectFigures } from "@/lib/calc";
+import { expenseMoney, overheadPlan, overheadSummary, profitPercent, projectFigures } from "@/lib/calc";
 import { addMoney, grossOf } from "@/lib/money";
 import { useStore } from "@/lib/store";
 import { KIND_LABEL, type Expense, type ExpenseKind, type Receipt } from "@/lib/types";
@@ -36,7 +36,7 @@ const FILTERS: Array<{ id: "all" | ExpenseKind; label: string }> = [
 
 export function ProjectDetailView({ id }: { id: string }) {
   const router = useRouter();
-  const { ready, state, saveProject, removeProject, removeExpense, saveReceipt, removeReceipt } = useStore();
+  const { ready, state, saveProject, removeProject, removeExpense, saveReceipt, removeReceipt, setDayCharge } = useStore();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -71,10 +71,11 @@ export function ProjectDetailView({ id }: { id: string }) {
   const sourceExpenses = viewingQuote && snapshot ? snapshot.expenses : state.expenses;
   const sourceReceipts = viewingQuote && snapshot ? snapshot.receipts : state.receipts;
   const dailyOverhead = viewingQuote && snapshot ? snapshot.daily : overhead.daily;
-  const figures = useMemo(
-    () => (viewProject ? projectFigures(viewProject, sourceExpenses, sourceReceipts, dailyOverhead) : null),
-    [dailyOverhead, sourceExpenses, sourceReceipts, viewProject],
-  );
+  const figures = useMemo(() => {
+    if (!viewProject) return null;
+    const plan = viewingQuote ? null : overheadPlan(state.projects, state.expenses, state.dayCharges ?? []);
+    return projectFigures(viewProject, sourceExpenses, sourceReceipts, dailyOverhead, plan);
+  }, [dailyOverhead, sourceExpenses, sourceReceipts, state.dayCharges, state.expenses, state.projects, viewProject, viewingQuote]);
 
   if (!ready) {
     return (
@@ -182,7 +183,7 @@ export function ProjectDetailView({ id }: { id: string }) {
           <StatCard
             label="עלות יום עבודה קבועה"
             amount={figures.allocated.gross}
-            hint={`${daysLabel(figures.workDates.length)} · ${formatCurrency(dailyOverhead.gross)} ליום`}
+            hint={`${daysLabel(figures.chargedDates.length)} · ${formatCurrency(dailyOverhead.gross)} ליום`}
           />
           <StatCard label="רווח נקי" amount={figures.profit.gross} tone="profit" />
           <StatCard
@@ -333,6 +334,31 @@ export function ProjectDetailView({ id }: { id: string }) {
             </ul>
           )}
         </section>
+
+        {figures.skipped.length > 0 ? (
+          <ul className="space-y-2">
+            {figures.skipped.map((item) => {
+              const other = state.projects.find((candidate) => candidate.id === item.projectId);
+              return (
+                <li key={item.date} className="rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-950">
+                  <p>
+                    ביום {formatDate(item.date)} לא נוספה עלות יום עבודה קבועה, כי באותו יום היא נוספה לפרויקט{" "}
+                    {other?.name ?? "אחר"}.
+                  </p>
+                  {viewingQuote ? null : (
+                    <button
+                      type="button"
+                      className="mt-1 font-medium text-primary"
+                      onClick={() => setDayCharge({ date: item.date, projectId: project.id })}
+                    >
+                      רשום את העלות על הפרויקט הזה
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
 
         <section className="space-y-2">
           <h2 className="text-sm font-bold">ימי עבודה בפרויקט</h2>
