@@ -4,9 +4,6 @@ import { moneyParts, roundMoney, scaleMoney, sumMoney, type Money } from "./mone
 export const DEFAULT_WORK_DAYS = 22;
 
 export function billedUnits(expense: Expense) {
-  if (expense.kind === "labor" && expense.payType === "hourly" && expense.hours && expense.hours > 0) {
-    return expense.quantity * expense.hours;
-  }
   return expense.quantity;
 }
 
