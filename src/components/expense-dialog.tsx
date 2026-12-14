@@ -12,7 +12,7 @@ import { includesVatFromCheck, VatCheck } from "@/components/vat-check";
 import { useStore } from "@/lib/store";
 import { grossOf } from "@/lib/money";
 import { KIND_LABEL, PAY_LABEL, type Expense, type ExpenseKind, type PayType } from "@/lib/types";
-import { clockRangeHours, clockToHours, formatCurrency, formatQty, hoursToClock, normalizeName, parseAmount, todayISO, uid } from "@/lib/utils";
+import { clockRangeHours, clockToHours, formatCurrency, hoursToClock, normalizeName, parseAmount, todayISO, uid } from "@/lib/utils";
 
 const KINDS: ExpenseKind[] = ["material", "labor", "fuel", "equipment", "other"];
 
@@ -236,14 +236,12 @@ export function ExpenseDialog({
   }
 
   const hourly = form.kind === "labor" && form.payType === "hourly";
-  const clockHours = hourly ? clockRangeHours(form.fromTime, form.toTime) : clockToHours(form.hours);
   const qtyLabel = form.kind === "labor" && !hourly ? "מספר ימים" : "כמות";
   const priceLabel = form.kind === "labor" ? (hourly ? "תעריף לשעה" : "תעריף ליום") : "מחיר ליחידה";
   const lineIncludesVat = includesVatFromCheck(form.vatChecked, form.kind === "labor");
-  const lineQty = hourly && Number.isFinite(clockHours) ? quantity * clockHours : quantity;
   const lineTotal =
-    Number.isFinite(lineQty) && Number.isFinite(unitPrice) && lineQty > 0 && unitPrice > 0
-      ? grossOf(lineQty * unitPrice, lineIncludesVat)
+    Number.isFinite(quantity) && Number.isFinite(unitPrice) && quantity > 0 && unitPrice > 0
+      ? grossOf(quantity * unitPrice, lineIncludesVat)
       : null;
 
   return (
@@ -465,10 +463,6 @@ export function ExpenseDialog({
                 onChange={(toTime) => setForm((current) => ({ ...current, toTime }))}
               />
             </Field>
-            <p className="col-span-2 text-[11px] text-muted-foreground">
-              לא חובה. אם ממלאים משעה עד שעה, הסכום הוא כמות × שעות × תעריף.
-              {Number.isFinite(clockHours) ? ` משך ${formatQty(clockHours)} שעות.` : ""}
-            </p>
           </div>
         ) : form.kind === "labor" ? (
           <Field label="שעות עבודה">
