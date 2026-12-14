@@ -61,6 +61,27 @@ export function clockToHours(value: string) {
   return hours > 0 ? hours : NaN;
 }
 
+export function clockRangeHours(from: string, to: string) {
+  if (!from || !to) return NaN;
+  const endRaw = clockToMinutes(to);
+  const startRaw = clockToMinutes(from);
+  if (!Number.isFinite(endRaw) || !Number.isFinite(startRaw)) return NaN;
+  let minutes = endRaw - startRaw;
+  if (minutes <= 0) minutes += 24 * 60;
+  return minutes / 60;
+}
+
+function clockToMinutes(value: string) {
+  const [hour, minute] = value.split(":").map(Number);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return NaN;
+  return hour * 60 + minute;
+}
+
+export function formatTimeRange(from?: string, to?: string) {
+  if (from && to) return `${from}–${to}`;
+  return "";
+}
+
 export function parseAmount(raw: string): number {
   const n = Number(raw.trim().replace(",", "."));
   return Number.isFinite(n) ? n : NaN;

@@ -5,7 +5,7 @@ import { expenseMoney } from "@/lib/calc";
 import { groupLaborByDate } from "@/lib/calc";
 import type { Expense, Project } from "@/lib/types";
 import { PAY_LABEL } from "@/lib/types";
-import { daysLabel, formatCurrency, formatDate, formatQty, peopleLabel } from "@/lib/utils";
+import { daysLabel, formatCurrency, formatDate, formatQty, formatTimeRange, peopleLabel } from "@/lib/utils";
 
 export function WorkDaysList({
   entries,
@@ -41,12 +41,15 @@ export function WorkDaysList({
                 const projectName = entry.projectId
                   ? projects.find((project) => project.id === entry.projectId)?.name
                   : "מסגרייה";
+                const range = formatTimeRange(entry.fromTime, entry.toTime);
                 const amountLabel =
-                  entry.payType === "hourly" && entry.hours && entry.hours > 0
-                    ? `${formatQty(entry.quantity)} × ${formatQty(entry.hours)} שעות`
-                    : entry.payType === "hourly"
-                      ? `${formatQty(entry.quantity)} שעות`
-                      : `${formatQty(entry.quantity)} ${entry.quantity === 1 ? "יום" : "ימים"}`;
+                  entry.payType === "hourly" && range
+                    ? `${range}${entry.hours ? ` · ${formatQty(entry.hours)} שע׳` : ""}`
+                    : entry.payType === "hourly" && entry.hours && entry.hours > 0
+                      ? `${formatQty(entry.quantity)} × ${formatQty(entry.hours)} שעות`
+                      : entry.payType === "hourly"
+                        ? `${formatQty(entry.quantity)} שעות`
+                        : `${formatQty(entry.quantity)} ${entry.quantity === 1 ? "יום" : "ימים"}`;
                 return (
                   <li key={entry.id} className="flex items-baseline justify-between gap-2 text-xs">
                     <span className="min-w-0 truncate">

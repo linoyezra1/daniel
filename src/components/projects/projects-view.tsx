@@ -116,34 +116,19 @@ export function ProjectsView() {
           />
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => setMonthPick("")}
-            className={cn(
-              "rounded-full px-3 py-1 text-xs font-medium",
-              monthPick === "" ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground",
-            )}
-          >
-            כל החודשים
-          </button>
-          {MONTHS.map((name, index) => {
-            const value = String(index + 1).padStart(2, "0");
-            return (
-              <button
-                key={name}
-                type="button"
-                onClick={() => setMonthPick(value)}
-                className={cn(
-                  "rounded-full px-3 py-1 text-xs font-medium",
-                  monthPick === value ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground",
-                )}
-              >
-                {name}
-              </button>
-            );
-          })}
-        </div>
+        <Field label="חודש">
+          <NativeSelect value={monthPick} onChange={(event) => setMonthPick(event.target.value)}>
+            <option value="">כל החודשים</option>
+            {MONTHS.map((name, index) => {
+              const value = String(index + 1).padStart(2, "0");
+              return (
+                <option key={name} value={value}>
+                  {name} {value}
+                </option>
+              );
+            })}
+          </NativeSelect>
+        </Field>
 
         <div className="flex flex-wrap gap-1.5">
           {FILTERS.map((item) => (

@@ -13,8 +13,7 @@ import { Field } from "@/components/field";
 import { HebrewDateField } from "@/components/hebrew-date-field";
 import { useStore } from "@/lib/store";
 import type { CalendarEvent, Expense, Project } from "@/lib/types";
-import { HoursClock } from "@/components/hours-clock";
-import { clockToHours, daysLabel, formatDate, formatQty, hoursToClock, peopleLabel, todayISO, uid } from "@/lib/utils";
+import { daysLabel, formatDate, formatQty, formatTimeRange, peopleLabel, todayISO, uid } from "@/lib/utils";
 
 const WEEKDAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
 
@@ -53,21 +52,6 @@ function WazeIcon({ className }: { className?: string }) {
   );
 }
 
-function HoursField({ entry, onCommit }: { entry: Expense; onCommit: (raw: string) => void }) {
-  const shown = entry.hours
-    ? hoursToClock(entry.hours)
-    : entry.payType === "hourly"
-      ? hoursToClock(entry.quantity)
-      : "";
-  return (
-    <HoursClock
-      value={shown}
-      onChange={onCommit}
-      className="h-7 w-28 shrink-0 pr-8 text-xs"
-    />
-  );
-}
-
 function WazeLink({ address }: { address: string }) {
   return (
     <a
@@ -89,21 +73,16 @@ function shiftMonth(year: number, month: number, delta: number) {
 }
 
 function assignmentLabel(entry: Expense) {
+  const range = formatTimeRange(entry.fromTime, entry.toTime);
   const quantity = formatQty(entry.quantity);
   if (entry.payType === "hourly") {
+    if (range) return range;
+    if (entry.hours) return `${formatQty(entry.hours)} שע׳`;
     return entry.quantity === 1 ? "שעה" : `${quantity} שעות`;
   }
   const day = entry.quantity === 1 ? "יום" : `${quantity} ימים`;
+  if (range) return `${day} · ${range}`;
   return entry.hours ? `${day} · ${formatQty(entry.hours)} שע׳` : day;
-}
-
-function commitHours(entry: Expense, raw: string): Expense {
-  const hours = clockToHours(raw);
-  if (!Number.isFinite(hours)) return { ...entry, hours: undefined };
-  if (entry.payType === "hourly" && !entry.hours) {
-    return { ...entry, hours, quantity: 1 };
-  }
-  return { ...entry, hours };
 }
 
 function calendarDays(entries: Expense[], events: CalendarEvent[], projects: Project[]) {
@@ -144,7 +123,7 @@ function calendarDays(entries: Expense[], events: CalendarEvent[], projects: Pro
 }
 
 export function CalendarView() {
-  const { ready, state, saveCalendarEvent, removeCalendarEvent, saveExpense } = useStore();
+  const { ready, state, saveCalendarEvent, removeCalendarEvent } = useStore();
   const today = todayISO();
   const [cursor, setCursor] = useState(() => {
     const [year, month] = today.split("-").map(Number);
@@ -329,19 +308,6 @@ export function CalendarView() {
                                 <span className="min-w-0 truncate font-medium">{entry.name}</span>
                               )}
                               <span className="shrink-0 text-muted-foreground">{assignmentLabel(entry)}</span>
-                              <HoursField
-                                entry={entry}
-                                onCommit={(raw) => {
-                                  const next = commitHours(entry, raw);
-                                  if (
-                                    next.quantity !== entry.quantity ||
-                                    next.payType !== entry.payType ||
-                                    next.hours !== entry.hours
-                                  ) {
-                                    saveExpense(next);
-                                  }
-                                }}
-                              />
                             </li>
                           ))}
                         </ul>

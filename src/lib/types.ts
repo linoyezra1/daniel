@@ -39,6 +39,8 @@ export interface Expense {
   employeeId?: string;
   payType?: PayType;
   hours?: number;
+  fromTime?: string;
+  toTime?: string;
 }
 
 export interface Receipt {
