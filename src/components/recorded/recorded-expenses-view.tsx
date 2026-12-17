@@ -8,8 +8,8 @@ import { Field } from "@/components/field";
 import { annualize, expenseMoney } from "@/lib/calc";
 import { sumMoney } from "@/lib/money";
 import { useStore } from "@/lib/store";
-import { FREQUENCY_LABEL, KIND_LABEL, type ExpenseKind } from "@/lib/types";
-import { cn, formatCurrency, formatDate, todayISO } from "@/lib/utils";
+import { FREQUENCY_LABEL, KIND_LABEL, type Expense, type ExpenseKind } from "@/lib/types";
+import { formatCurrency, formatDate, todayISO } from "@/lib/utils";
 
 const MONTHS = [
   "ינואר",
@@ -26,12 +26,11 @@ const MONTHS = [
   "דצמבר",
 ];
 
-type KindFilter = "all" | "labor" | "general" | ExpenseKind | "fixed";
+type KindFilter = "all" | ExpenseKind | "fixed";
 
-const KIND_FILTERS: Array<{ id: KindFilter; label: string }> = [
-  { id: "all", label: "הכל" },
+const KIND_OPTIONS: Array<{ id: KindFilter; label: string }> = [
+  { id: "all", label: "כל הסוגים" },
   { id: "labor", label: "עובדים" },
-  { id: "general", label: "הוצאות כלליות" },
   { id: "material", label: "חומרי גלם" },
   { id: "fuel", label: "דלק" },
   { id: "equipment", label: "ציוד והובלות" },
@@ -47,29 +46,72 @@ function currentYear() {
   return todayISO().slice(0, 4);
 }
 
+function detailKey(expense: Expense) {
+  if (expense.kind === "labor") return expense.employeeId || expense.name;
+  return expense.name;
+}
+
+function detailLabel(kind: KindFilter) {
+  if (kind === "labor") return "עובד";
+  if (kind === "material") return "חומר";
+  if (kind === "fuel") return "דלק";
+  if (kind === "equipment") return "ציוד / הובלה";
+  if (kind === "other") return "תיאור";
+  if (kind === "fixed") return "הוצאה קבועה";
+  return "פירוט";
+}
+
 export function RecordedExpensesView() {
   const { ready, state } = useStore();
   const [kind, setKind] = useState<KindFilter>("all");
   const [month, setMonth] = useState(currentMonth);
   const [year, setYear] = useState(currentYear);
-  const [projectId, setProjectId] = useState("");
+  const [detail, setDetail] = useState("");
 
   const years = useMemo(() => {
     const now = Number(currentYear());
     return [now - 2, now - 1, now, now + 1, now + 2].map(String);
   }, []);
 
-  const rows = useMemo(() => {
-    const monthKey = month ? `${year}-${month}` : "";
-    const dated = state.expenses
-      .filter((expense) => {
-        if (kind === "fixed") return false;
-        if (kind === "labor" && expense.kind !== "labor") return false;
-        if (kind === "general" && expense.kind === "labor") return false;
-        if (kind !== "all" && kind !== "labor" && kind !== "general" && expense.kind !== kind) return false;
-        if (projectId && expense.projectId !== projectId) return false;
+  const monthKey = month ? `${year}-${month}` : "";
+
+  const datedForMonth = useMemo(
+    () =>
+      state.expenses.filter((expense) => {
         if (monthKey && !expense.date.startsWith(monthKey)) return false;
         return true;
+      }),
+    [monthKey, state.expenses],
+  );
+
+  const kindRows = useMemo(() => {
+    if (kind === "fixed") return [];
+    return datedForMonth.filter((expense) => kind === "all" || expense.kind === kind);
+  }, [datedForMonth, kind]);
+
+  const detailOptions = useMemo(() => {
+    if (kind === "all") return [];
+    if (kind === "fixed") {
+      return state.fixedExpenses
+        .map((item) => ({ id: item.id, label: item.name }))
+        .sort((a, b) => a.label.localeCompare(b.label, "he"));
+    }
+    const map = new Map<string, string>();
+    for (const expense of kindRows) {
+      const id = detailKey(expense);
+      if (!id) continue;
+      map.set(id, expense.name);
+    }
+    return [...map.entries()]
+      .map(([id, label]) => ({ id, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "he"));
+  }, [kind, kindRows, state.fixedExpenses]);
+
+  const rows = useMemo(() => {
+    const dated = kindRows
+      .filter((expense) => {
+        if (!detail) return true;
+        return detailKey(expense) === detail;
       })
       .map((expense) => {
         const money = expenseMoney(expense);
@@ -90,7 +132,7 @@ export function RecordedExpensesView() {
     const fixed =
       kind === "all" || kind === "fixed"
         ? state.fixedExpenses
-            .filter(() => !projectId)
+            .filter((item) => !detail || item.id === detail)
             .map((item) => {
               const yearly = annualize(item);
               const amount = month ? yearly.gross / 12 : yearly.gross;
@@ -106,8 +148,10 @@ export function RecordedExpensesView() {
             })
         : [];
 
-    return [...dated, ...fixed].sort((a, b) => (b.date || "").localeCompare(a.date || "") || a.name.localeCompare(b.name, "he"));
-  }, [kind, month, projectId, state.expenses, state.fixedExpenses, state.projects, year]);
+    return [...dated, ...fixed].sort(
+      (a, b) => (b.date || "").localeCompare(a.date || "") || a.name.localeCompare(b.name, "he"),
+    );
+  }, [detail, kind, kindRows, month, state.fixedExpenses, state.projects, year]);
 
   const total = sumMoney(rows.map((row) => ({ net: 0, vat: 0, gross: row.amount }))).gross;
 
@@ -124,25 +168,9 @@ export function RecordedExpensesView() {
 
   return (
     <>
-      <PageHeader title="הוצאות שנרשמו" subtitle="לפי תאריך, סוג ופרויקט" />
+      <PageHeader title="הוצאות שנרשמו" subtitle="חודש, סוג, ואז פירוט — שלושתם יחד" />
       <PageBody>
         <StatCard label="סה״כ לפי הסינון" amount={total} hint={`${rows.length} שורות`} />
-
-        <div className="flex flex-wrap gap-1.5">
-          {KIND_FILTERS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setKind(item.id)}
-              className={cn(
-                "rounded-full px-3 py-1 text-xs font-medium",
-                kind === item.id ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground",
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
 
         <div className="grid gap-2 sm:grid-cols-3">
           <Field label="חודש">
@@ -167,17 +195,35 @@ export function RecordedExpensesView() {
               ))}
             </NativeSelect>
           </Field>
-          <Field label="פרויקט">
-            <NativeSelect value={projectId} onChange={(event) => setProjectId(event.target.value)}>
-              <option value="">כל הפרויקטים</option>
-              {state.projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
+          <Field label="סוג הוצאה">
+            <NativeSelect
+              value={kind}
+              onChange={(event) => {
+                setKind(event.target.value as KindFilter);
+                setDetail("");
+              }}
+            >
+              {KIND_OPTIONS.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
                 </option>
               ))}
             </NativeSelect>
           </Field>
         </div>
+
+        {kind !== "all" ? (
+          <Field label={detailLabel(kind)}>
+            <NativeSelect value={detail} onChange={(event) => setDetail(event.target.value)}>
+              <option value="">הכל</option>
+              {detailOptions.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        ) : null}
 
         {rows.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">

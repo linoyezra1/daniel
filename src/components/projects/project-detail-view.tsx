@@ -201,7 +201,7 @@ export function ProjectDetailView({ id }: { id: string }) {
           />
         </div>
 
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="space-y-6">
           <section className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold">הוצאות</h2>
@@ -235,27 +235,17 @@ export function ProjectDetailView({ id }: { id: string }) {
                 </button>
               ))}
             </div>
-            {generalRows.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
-                אין הוצאות בקטגוריה הזו
-              </div>
-            ) : (
-              <ul className="space-y-2">
-                {generalRows.map((expense) => (
-                  <ExpenseCard
-                    key={expense.id}
-                    expense={expense}
-                    readOnly={viewingQuote}
-                    onEdit={() => {
-                      setLockKind(undefined);
-                      setEditingExpense(expense);
-                      setExpenseOpen(true);
-                    }}
-                    onDelete={() => setPendingDelete(expense)}
-                  />
-                ))}
-              </ul>
-            )}
+            <ExpenseList
+              expenses={generalRows}
+              empty="אין הוצאות בקטגוריה הזו"
+              readOnly={viewingQuote}
+              onEdit={(expense) => {
+                setLockKind(undefined);
+                setEditingExpense(expense);
+                setExpenseOpen(true);
+              }}
+              onDelete={setPendingDelete}
+            />
           </section>
 
           <section className="space-y-2">
@@ -276,27 +266,17 @@ export function ProjectDetailView({ id }: { id: string }) {
                 </Button>
               )}
             </div>
-            {labor.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
-                אין הוצאות עובדים
-              </div>
-            ) : (
-              <ul className="space-y-2">
-                {labor.map((expense) => (
-                  <ExpenseCard
-                    key={expense.id}
-                    expense={expense}
-                    readOnly={viewingQuote}
-                    onEdit={() => {
-                      setLockKind("labor");
-                      setEditingExpense(expense);
-                      setExpenseOpen(true);
-                    }}
-                    onDelete={() => setPendingDelete(expense)}
-                  />
-                ))}
-              </ul>
-            )}
+            <ExpenseList
+              expenses={labor}
+              empty="אין הוצאות עובדים"
+              readOnly={viewingQuote}
+              onEdit={(expense) => {
+                setLockKind("labor");
+                setEditingExpense(expense);
+                setExpenseOpen(true);
+              }}
+              onDelete={setPendingDelete}
+            />
           </section>
 
           <section className="space-y-2">
@@ -321,40 +301,86 @@ export function ProjectDetailView({ id }: { id: string }) {
                 עדיין לא נרשמו תקבולים מהלקוח
               </div>
             ) : (
-              <ul className="space-y-2">
-                {receipts.map((receipt) => {
-                  const money = expenseMoney({
-                    id: receipt.id,
-                    projectId: receipt.projectId,
-                    kind: "other",
-                    name: receipt.note,
-                    quantity: 1,
-                    unitPrice: receipt.amount,
-                    includesVat: receipt.includesVat,
-                    date: receipt.date,
-                  });
-                  return (
-                    <li key={receipt.id} className="flex items-center gap-2 rounded-2xl border border-border bg-card p-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold tabular-nums">{formatCurrency(money.gross)}</p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {formatDate(receipt.date)}
-                          {receipt.note ? ` · ${receipt.note}` : ""}
-                        </p>
-                      </div>
-                      {viewingQuote ? null : (
-                        <RowActions
-                          onEdit={() => {
-                            setEditingReceipt(receipt);
-                            setReceiptOpen(true);
-                          }}
-                          onDelete={() => setPendingReceipt(receipt)}
-                        />
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+              <>
+                <ul className="space-y-2 md:hidden">
+                  {receipts.map((receipt) => {
+                    const money = expenseMoney({
+                      id: receipt.id,
+                      projectId: receipt.projectId,
+                      kind: "other",
+                      name: receipt.note,
+                      quantity: 1,
+                      unitPrice: receipt.amount,
+                      includesVat: receipt.includesVat,
+                      date: receipt.date,
+                    });
+                    return (
+                      <li key={receipt.id} className="flex items-center gap-2 rounded-2xl border border-border bg-card p-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold tabular-nums">{formatCurrency(money.gross)}</p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {formatDate(receipt.date)}
+                            {receipt.note ? ` · ${receipt.note}` : ""}
+                          </p>
+                        </div>
+                        {viewingQuote ? null : (
+                          <RowActions
+                            onEdit={() => {
+                              setEditingReceipt(receipt);
+                              setReceiptOpen(true);
+                            }}
+                            onDelete={() => setPendingReceipt(receipt)}
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="hidden overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 md:block">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/70 text-xs text-muted-foreground">
+                      <tr>
+                        <th className="px-3 py-2 text-right font-medium">תאריך</th>
+                        <th className="px-3 py-2 text-right font-medium">הערה</th>
+                        <th className="px-3 py-2 text-right font-medium">סכום</th>
+                        <th className="px-3 py-2" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {receipts.map((receipt) => {
+                        const money = expenseMoney({
+                          id: receipt.id,
+                          projectId: receipt.projectId,
+                          kind: "other",
+                          name: receipt.note,
+                          quantity: 1,
+                          unitPrice: receipt.amount,
+                          includesVat: receipt.includesVat,
+                          date: receipt.date,
+                        });
+                        return (
+                          <tr key={receipt.id} className="border-t border-border">
+                            <td className="px-3 py-2.5 whitespace-nowrap">{formatDate(receipt.date)}</td>
+                            <td className="px-3 py-2.5">{receipt.note || "—"}</td>
+                            <td className="px-3 py-2.5 tabular-nums">{formatCurrency(money.gross)}</td>
+                            <td className="px-3 py-2.5">
+                              {viewingQuote ? null : (
+                                <RowActions
+                                  onEdit={() => {
+                                    setEditingReceipt(receipt);
+                                    setReceiptOpen(true);
+                                  }}
+                                  onDelete={() => setPendingReceipt(receipt)}
+                                />
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </section>
         </div>
@@ -472,6 +498,74 @@ function RowActions({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => 
         <Trash2 />
       </Button>
     </div>
+  );
+}
+
+function ExpenseList({
+  expenses,
+  empty,
+  readOnly,
+  onEdit,
+  onDelete,
+}: {
+  expenses: Expense[];
+  empty: string;
+  readOnly: boolean;
+  onEdit: (expense: Expense) => void;
+  onDelete: (expense: Expense) => void;
+}) {
+  if (expenses.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+        {empty}
+      </div>
+    );
+  }
+  return (
+    <>
+      <ul className="space-y-2 md:hidden">
+        {expenses.map((expense) => (
+          <ExpenseCard
+            key={expense.id}
+            expense={expense}
+            readOnly={readOnly}
+            onEdit={() => onEdit(expense)}
+            onDelete={() => onDelete(expense)}
+          />
+        ))}
+      </ul>
+      <div className="hidden overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 md:block">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/70 text-xs text-muted-foreground">
+            <tr>
+              <th className="px-3 py-2 text-right font-medium">תאריך</th>
+              <th className="px-3 py-2 text-right font-medium">סוג</th>
+              <th className="px-3 py-2 text-right font-medium">תיאור</th>
+              <th className="px-3 py-2 text-right font-medium">כמות</th>
+              <th className="px-3 py-2 text-right font-medium">סכום</th>
+              <th className="px-3 py-2" />
+            </tr>
+          </thead>
+          <tbody>
+            {expenses.map((expense) => {
+              const money = expenseMoney(expense);
+              return (
+                <tr key={expense.id} className="border-t border-border">
+                  <td className="px-3 py-2.5 whitespace-nowrap">{formatDate(expense.date)}</td>
+                  <td className="px-3 py-2.5">{KIND_LABEL[expense.kind]}</td>
+                  <td className="px-3 py-2.5 font-medium">{expense.name}</td>
+                  <td className="px-3 py-2.5 tabular-nums">{formatQty(expense.quantity)}</td>
+                  <td className="px-3 py-2.5 tabular-nums">{formatCurrency(money.gross)}</td>
+                  <td className="px-3 py-2.5">
+                    {readOnly ? null : <RowActions onEdit={() => onEdit(expense)} onDelete={() => onDelete(expense)} />}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
