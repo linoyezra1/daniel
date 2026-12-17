@@ -11,8 +11,10 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Field } from "@/components/field";
+import { StatCard } from "@/components/stat-card";
 import { includesVatFromCheck, VatCheck } from "@/components/vat-check";
-import { grossOf } from "@/lib/money";
+import { expenseMoney } from "@/lib/calc";
+import { grossOf, sumMoney } from "@/lib/money";
 import { useStore } from "@/lib/store";
 import { PAY_LABEL, type Employee, type PayType } from "@/lib/types";
 import { formatCurrency, parseAmount, uid } from "@/lib/utils";
@@ -62,6 +64,18 @@ export function EmployeesView() {
         }
       />
       <PageBody>
+        <StatCard
+          label="סה״כ שכר עובדים"
+          amount={sumMoney(
+            state.expenses
+              .filter((expense) => {
+                if (expense.kind !== "labor") return false;
+                if (!expense.projectId) return true;
+                return state.projects.find((project) => project.id === expense.projectId)?.status !== "quote";
+              })
+              .map(expenseMoney),
+          ).gross}
+        />
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input

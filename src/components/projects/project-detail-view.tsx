@@ -20,15 +20,14 @@ import { Field } from "@/components/field";
 import { HebrewDateField } from "@/components/hebrew-date-field";
 import { VatCheck } from "@/components/vat-check";
 import { expenseMoney, overheadPlan, overheadSummary, profitPercent, projectFigures } from "@/lib/calc";
-import { addMoney, grossOf } from "@/lib/money";
+import { addMoney, grossOf, sumMoney } from "@/lib/money";
 import { useStore } from "@/lib/store";
 import { KIND_LABEL, type Expense, type ExpenseKind, type Receipt } from "@/lib/types";
 import { cn, daysLabel, formatCurrency, formatDate, formatPercent, formatQty, parseAmount, todayISO, uid } from "@/lib/utils";
 
-const FILTERS: Array<{ id: "all" | ExpenseKind; label: string }> = [
+const GENERAL_FILTERS: Array<{ id: "all" | ExpenseKind; label: string }> = [
   { id: "all", label: "הכל" },
   { id: "material", label: "חומרי גלם" },
-  { id: "labor", label: "עובדים" },
   { id: "fuel", label: "דלק" },
   { id: "equipment", label: "ציוד" },
   { id: "other", label: "אחר" },
@@ -37,7 +36,8 @@ const FILTERS: Array<{ id: "all" | ExpenseKind; label: string }> = [
 export function ProjectDetailView({ id }: { id: string }) {
   const router = useRouter();
   const { ready, state, saveProject, removeProject, removeExpense, saveReceipt, removeReceipt, setDayCharge } = useStore();
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
+  const [filter, setFilter] = useState<(typeof GENERAL_FILTERS)[number]["id"]>("all");
+  const [lockKind, setLockKind] = useState<ExpenseKind | undefined>(undefined);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
@@ -99,13 +99,18 @@ export function ProjectDetailView({ id }: { id: string }) {
     );
   }
 
-  const rows = sourceExpenses
-    .filter((expense) => expense.projectId === project.id && (filter === "all" || expense.kind === filter))
+  const projectExpenses = sourceExpenses.filter((expense) => expense.projectId === project.id);
+  const generalRows = projectExpenses
+    .filter((expense) => expense.kind !== "labor" && (filter === "all" || expense.kind === filter))
     .sort((a, b) => b.date.localeCompare(a.date));
-  const labor = sourceExpenses.filter((expense) => expense.projectId === project.id && expense.kind === "labor");
+  const labor = projectExpenses
+    .filter((expense) => expense.kind === "labor")
+    .sort((a, b) => b.date.localeCompare(a.date));
   const receipts = sourceReceipts
     .filter((receipt) => receipt.projectId === project.id)
     .sort((a, b) => b.date.localeCompare(a.date));
+  const laborMoney = sumMoney(labor.map(expenseMoney));
+  const generalMoney = sumMoney(projectExpenses.filter((expense) => expense.kind !== "labor").map(expenseMoney));
   const percent = profitPercent(figures.closing.gross, addMoney(figures.direct, figures.allocated).gross);
 
   const balanceHint =
@@ -136,6 +141,7 @@ export function ProjectDetailView({ id }: { id: string }) {
               <Button
                 onClick={() => {
                   setEditingExpense(null);
+                  setLockKind(undefined);
                   setExpenseOpen(true);
                 }}
               >
@@ -179,7 +185,8 @@ export function ProjectDetailView({ id }: { id: string }) {
             }
           />
           <StatCard label="הכנסות בפועל" amount={figures.income.gross} hint={balanceHint} />
-          <StatCard label="הוצאות ישירות" amount={figures.direct.gross} />
+          <StatCard label="הוצאות" amount={generalMoney.gross} />
+          <StatCard label="הוצאות עובדים" amount={laborMoney.gross} />
           <StatCard
             label="עלות יום עבודה קבועה"
             amount={figures.allocated.gross}
@@ -194,38 +201,53 @@ export function ProjectDetailView({ id }: { id: string }) {
           />
         </div>
 
-        <section className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold">פירוט הוצאות</h2>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {FILTERS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setFilter(item.id)}
-                className={cn(
-                  "rounded-full px-3 py-1 text-xs font-medium",
-                  filter === item.id ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground",
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-          {rows.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
-              אין הוצאות בקטגוריה הזו
+        <div className="grid gap-4 md:grid-cols-3">
+          <section className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold">הוצאות</h2>
+              {viewingQuote ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setEditingExpense(null);
+                    setLockKind(undefined);
+                    setExpenseOpen(true);
+                  }}
+                >
+                  <Plus />
+                  הוצאה
+                </Button>
+              )}
             </div>
-          ) : (
-            <>
-              <ul className="space-y-2 md:hidden">
-                {rows.map((expense) => (
+            <div className="flex flex-wrap gap-1.5">
+              {GENERAL_FILTERS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setFilter(item.id)}
+                  className={cn(
+                    "rounded-full px-3 py-1 text-xs font-medium",
+                    filter === item.id ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground",
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            {generalRows.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+                אין הוצאות בקטגוריה הזו
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {generalRows.map((expense) => (
                   <ExpenseCard
                     key={expense.id}
                     expense={expense}
                     readOnly={viewingQuote}
                     onEdit={() => {
+                      setLockKind(undefined);
                       setEditingExpense(expense);
                       setExpenseOpen(true);
                     }}
@@ -233,107 +255,109 @@ export function ProjectDetailView({ id }: { id: string }) {
                   />
                 ))}
               </ul>
-              <div className="hidden overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 md:block">
-                <table className="w-full text-sm">
-                  <thead className="bg-muted/70 text-xs text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2 text-right font-medium">תאריך</th>
-                      <th className="px-3 py-2 text-right font-medium">סוג</th>
-                      <th className="px-3 py-2 text-right font-medium">תיאור</th>
-                      <th className="px-3 py-2 text-right font-medium">כמות</th>
-                      <th className="px-3 py-2 text-right font-medium">סכום</th>
-                      <th className="px-3 py-2" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((expense) => {
-                      const money = expenseMoney(expense);
-                      return (
-                        <tr key={expense.id} className="border-t border-border">
-                          <td className="px-3 py-2.5 whitespace-nowrap">{formatDate(expense.date)}</td>
-                          <td className="px-3 py-2.5">{KIND_LABEL[expense.kind]}</td>
-                          <td className="px-3 py-2.5 font-medium">{expense.name}</td>
-                          <td className="px-3 py-2.5 tabular-nums">{formatQty(expense.quantity)}</td>
-                          <td className="px-3 py-2.5 tabular-nums">{formatCurrency(money.gross)}</td>
-                          <td className="px-3 py-2.5">
-                            {viewingQuote ? null : (
-                              <RowActions
-                                onEdit={() => {
-                                  setEditingExpense(expense);
-                                  setExpenseOpen(true);
-                                }}
-                                onDelete={() => setPendingDelete(expense)}
-                              />
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </section>
-
-        <section className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold">הכנסות (תקבולים)</h2>
-            {viewingQuote ? null : (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setEditingReceipt(null);
-                  setReceiptOpen(true);
-                }}
-              >
-                <Plus />
-                תקבול
-              </Button>
             )}
-          </div>
-          {receipts.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
-              עדיין לא נרשמו תקבולים מהלקוח
+          </section>
+
+          <section className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold">עובדים</h2>
+              {viewingQuote ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setEditingExpense(null);
+                    setLockKind("labor");
+                    setExpenseOpen(true);
+                  }}
+                >
+                  <Plus />
+                  עובד
+                </Button>
+              )}
             </div>
-          ) : (
-            <ul className="space-y-2">
-              {receipts.map((receipt) => {
-                const money = expenseMoney({
-                  id: receipt.id,
-                  projectId: receipt.projectId,
-                  kind: "other",
-                  name: receipt.note,
-                  quantity: 1,
-                  unitPrice: receipt.amount,
-                  includesVat: receipt.includesVat,
-                  date: receipt.date,
-                });
-                return (
-                  <li key={receipt.id} className="flex items-center gap-2 rounded-2xl border border-border bg-card p-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold tabular-nums">{formatCurrency(money.gross)}</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {formatDate(receipt.date)}
-                        {receipt.note ? ` · ${receipt.note}` : ""}
-                      </p>
-                    </div>
-                    {viewingQuote ? null : (
-                      <RowActions
-                        onEdit={() => {
-                          setEditingReceipt(receipt);
-                          setReceiptOpen(true);
-                        }}
-                        onDelete={() => setPendingReceipt(receipt)}
-                      />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+            {labor.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+                אין הוצאות עובדים
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {labor.map((expense) => (
+                  <ExpenseCard
+                    key={expense.id}
+                    expense={expense}
+                    readOnly={viewingQuote}
+                    onEdit={() => {
+                      setLockKind("labor");
+                      setEditingExpense(expense);
+                      setExpenseOpen(true);
+                    }}
+                    onDelete={() => setPendingDelete(expense)}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold">תקבולים</h2>
+              {viewingQuote ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setEditingReceipt(null);
+                    setReceiptOpen(true);
+                  }}
+                >
+                  <Plus />
+                  תקבול
+                </Button>
+              )}
+            </div>
+            {receipts.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+                עדיין לא נרשמו תקבולים מהלקוח
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {receipts.map((receipt) => {
+                  const money = expenseMoney({
+                    id: receipt.id,
+                    projectId: receipt.projectId,
+                    kind: "other",
+                    name: receipt.note,
+                    quantity: 1,
+                    unitPrice: receipt.amount,
+                    includesVat: receipt.includesVat,
+                    date: receipt.date,
+                  });
+                  return (
+                    <li key={receipt.id} className="flex items-center gap-2 rounded-2xl border border-border bg-card p-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold tabular-nums">{formatCurrency(money.gross)}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {formatDate(receipt.date)}
+                          {receipt.note ? ` · ${receipt.note}` : ""}
+                        </p>
+                      </div>
+                      {viewingQuote ? null : (
+                        <RowActions
+                          onEdit={() => {
+                            setEditingReceipt(receipt);
+                            setReceiptOpen(true);
+                          }}
+                          onDelete={() => setPendingReceipt(receipt)}
+                        />
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </div>
 
         {figures.skipped.length > 0 ? (
           <ul className="space-y-2">
@@ -375,6 +399,7 @@ export function ProjectDetailView({ id }: { id: string }) {
         expense={editingExpense}
         projectId={project.id}
         lockProject
+        lockKind={lockKind}
       />
       <ReceiptDialog
         open={receiptOpen}

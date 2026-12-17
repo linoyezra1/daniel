@@ -2,19 +2,24 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, LayoutDashboard, Receipt, Users } from "lucide-react";
+import { CalendarDays, ClipboardList, LayoutDashboard, Receipt, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/", label: "פרויקטים", icon: LayoutDashboard },
   { href: "/expenses", label: "הוצאות", icon: Receipt },
+  { href: "/recorded", label: "הוצאות שנרשמו", icon: ClipboardList },
   { href: "/employees", label: "עובדים", icon: Users },
   { href: "/calendar", label: "יומן", icon: CalendarDays },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  const isActive = (href: string) => {
+    if (href === "/") return pathname === "/";
+    if (href === "/expenses") return pathname === "/expenses" || pathname.startsWith("/expenses/");
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
 
   return (
     <div className="min-h-dvh bg-background md:flex md:overflow-x-hidden">
@@ -60,7 +65,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex flex-1 flex-col items-center gap-1 py-2 text-[11px] font-medium transition-colors",
+                  "flex flex-1 flex-col items-center gap-1 px-0.5 py-2 text-[10px] font-medium leading-tight transition-colors",
                   active ? "text-primary" : "text-muted-foreground",
                 )}
               >
